@@ -1,5 +1,11 @@
 # 统一知识提炼 Skill 设计规范
 
+**[打开提炼 Skill](skills/distill-uni-agent-runs/SKILL.md)** · 把仓库放到开发工具能读取的位置，在已有工作对话里发送下面这句话。如果当前项目在别处，把路径换成本仓库内 `SKILL.md` 的绝对路径。
+
+> 请读 `skills/distill-uni-agent-runs/SKILL.md`，帮我沉淀本次对话中值得复用的研发经验。
+
+Agent 先请你独立回忆，再逐个问题核对依据。你确认卡片内容后才在本地保存。首次使用时库里没有卡片，第一张卡获准保存后才会出现 `knowledge/` 目录。
+
 ## 设计目标与整体流程
 
 **个人贡献知识卡，团队共用一份提炼 Skill 和一个 Git 知识库。** 开发人员在原工作窗口用一句话发起提炼。Agent 回顾对话，逐项追问关键取舍，核对运行证据，把经开发人员确认的判断写成知识卡。下一位开发人员遇到相似问题时，可以查到先检查什么、如何判断结果，以及哪些经验不能照搬。
@@ -62,7 +68,9 @@
 
 ### 写入经验
 
-> 请读 `skills/distill-uni-agent-runs/SKILL.md`，帮我沉淀本次对话中值得复用的研发经验。
+在原对话中直接使用文首的提示词。若要复盘已导出的会话，也可以指定文件。
+
+> 请读 `skills/distill-uni-agent-runs/SKILL.md`，从我指定的 `session.jsonl` 中提炼这次实验的经验。
 
 开发人员可以补充“只关注这次 sidecar 构建”之类的范围要求。无需提前整理答案、选择目录或标出证据。**一句话即可开始，后续由 Agent 主持访谈。** `/learn` 是这个动作的简称。第一版通过文件路径调用同一份 `SKILL.md`，无需客户端注册同名命令。
 
@@ -75,11 +83,22 @@
 
 ### 在新任务里复用
 
-> 请查团队知识库里与当前问题有关的经验，核对这次运行的版本和证据，告诉我先查什么、不同结果分别该怎么做。
+> 请读 `skills/distill-uni-agent-runs/SKILL.md`，只查库，核对这次运行的版本和证据，告诉我先查什么、不同结果分别该怎么做。
 
-开发人员指定知识库位置后，Agent 用组件名、报错原文、配置字段和问题描述找候选卡。可用普通文本搜索，也可用本地原型的 SQLite FTS5 全文索引和 BM25 排序。索引按需从 `knowledge/` 生成，只负责返回候选路径和片段。Agent 打开候选卡，核对卡内的验证依据和复核限制，再判断本次环境是否满足适用条件。没有合适卡片时说明未找到适用经验，回到当前代码和运行结果继续查。
+开发人员指定知识库位置后，Agent 用组件名、报错原文、配置字段和问题描述找候选卡。可用普通文本搜索，也可用[本地检索脚本](skills/distill-uni-agent-runs/scripts/search_knowledge.py)通过 SQLite FTS5 和 BM25 排序。索引按需在内存里从 `knowledge/` 生成，只负责返回候选路径和片段。Agent 打开候选卡，核对卡内的验证依据和复核限制，再判断本次环境是否满足适用条件。没有合适卡片时说明未找到适用经验，回到当前代码和运行结果继续查。
 
 三种客户端都以开发人员主动调用作为起点。若原会话所在环境不能加载 Skill，可把指定记录交给有读取权限的开发工具处理。训练任务的提示和开发人员的指令应按各自来源区分。只读环境可以输出完整草稿和目标路径。
+
+### 可选的本地工具
+
+在仓库根目录运行以下命令。把路径和查询词替换为自己的输入。直接使用当前对话时无需导出文件。
+
+```sh
+python -B skills/distill-uni-agent-runs/scripts/read_rollout.py session.jsonl --find "image_id"
+python -B skills/distill-uni-agent-runs/scripts/search_knowledge.py --root . "image tag acceptance"
+```
+
+[轨迹读取器](skills/distill-uni-agent-runs/scripts/read_rollout.py)只读指定的 JSONL 文件，支持普通文本和 gzip，读取 Zstandard 压缩文件需要 Python 的 `zstandard` 模块。输出保留原始行号、可见块编号和可用的调用 ID，**没有自动脱敏**。不要把输出原样提交或转发。
 
 ### 一轮提炼怎样结束
 
@@ -206,12 +225,13 @@ Agent 独立梳理，暂不展示候选 → 开发人员独立回忆
 
 ### 存储与查重
 
-第一版拟采用以下目录。每个判断的验证依据随卡片一起创建、评审和更新。
+第一版按以下结构保存内容。五个阶段按需创建，每个判断的验证依据随卡片一起创建、评审和更新。
 
 ```text
 uni-agent-knowledge-cards/
 ├── skills/distill-uni-agent-runs/
-│   └── SKILL.md
+│   ├── SKILL.md
+│   └── scripts/               读取指定轨迹和本地查卡
 └── knowledge/
     ├── 01-agent-sidecar/       接入 Agent、构建 sidecar、选择工具解释器
     ├── 02-single-sandbox/      验证单沙箱创建、执行、连通与清理

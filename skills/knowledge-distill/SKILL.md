@@ -5,7 +5,7 @@ description: Distill development work into verified bilingual team cards. Use fo
 
 # Distill development knowledge
 
-Use this for the current work or a selected history, with optional focus or exclusions. Reply in the developer's language. A request to consult prior knowledge belongs to `knowledge-use`. Work in the installed library, never in an unrelated current project.
+Use this for the current work or a selected history, with optional focus or exclusions. Reply in the developer's language. A request to consult prior knowledge belongs to `knowledge-use`. When reading this file directly, use the checkout containing this Skill as the toolkit root. Save approved cards in the chosen library, never in an unrelated current project.
 
 ## Reconstruct the work
 
@@ -39,7 +39,7 @@ Present a short recap and numbered candidates with an observation, scope, propos
 
 Try to disprove each draft before showing it. Would a value from another population, phase or run accidentally satisfy the rule? Could only part of a multi-condition check pass? Does an exception contradict the first check? Narrow the decision until each branch names one measurable quantity and an explicit stop condition. Co-occurrence or a matching ID can support association. Require a discriminating observation or controlled comparison for causation. Merge cards that recommend the same action under the same conditions.
 
-Use `CARD.md` at the toolkit root. Propose **create**, **revise**, **add evidence**, **unchanged** or **skip**. Retain valid historical observations, label conditions and reconcile contradictory results. A retelling or a new date alone causes zero edits. Never duplicate a shared decision by project. A single session may yield zero or many cards.
+Use the [knowledge card template](templates/CARD.md) bundled with this skill. Propose **create**, **revise**, **add evidence**, **unchanged** or **skip**. Retain valid historical observations, label conditions and reconcile contradictory results. A retelling or a new date alone causes zero edits. Never duplicate a shared decision by project. A single session may yield zero or many cards.
 
 Show the exact target library and relative paths, full bilingual drafts or precise paired diffs, including the evidence inside each card. Offer save as shown, revise, discuss or skip per card. Topic selection or authorization to test never approves a write. Allow one reply to approve a named subset. Show revisions again. Without a reviewer or write permission, return proposals only.
 

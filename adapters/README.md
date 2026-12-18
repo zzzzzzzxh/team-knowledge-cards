@@ -1,6 +1,6 @@
 # Client guide
 
-Each development client discovers two user-level skills. A release ships English and Chinese mirrors. Each skill has a single discoverable `SKILL.md`. The installer appends the relevant [Codex](codex/runtime.md), [Claude Code](claude/runtime.md) or [DSH](dsh/runtime.md) notes and toolkit paths to each deployed file. Use `tools/`, `adapters/` and `CARD.md` from that checkout. Keep it available after installation. Both installed skills may read authorized library content from outside the current project.
+Each development client discovers two user-level skills. A release ships English and Chinese mirrors. Each skill has a single discoverable `SKILL.md`. The installer appends the relevant [Codex](codex/runtime.md), [Claude Code](claude/runtime.md) or [DSH](dsh/runtime.md) notes and toolkit paths to each deployed file. Resolve `tools/` and `adapters/` from that checkout. The distillation skill includes its own `templates/` directory. Keep it available after installation. Both installed skills may read authorized library content from outside the current project.
 
 | Client | User location by default | Explicit action | Authorized history |
 |---|---|---|---|

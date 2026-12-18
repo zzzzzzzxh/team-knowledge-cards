@@ -1,8 +1,10 @@
-# One decision, two languages
+# Knowledge card template
+
+Use this template to draft the English version of a verified decision. Save the [Chinese version](CARD.zh-CN.md) alongside it under the same ID.
 
 Before drafting, complete this sentence from a real observation: “A developer could ___, so check ___ before ___.” Skip a generic checklist, routine status or case summary that changes no action. If a document already answers the question, link the developer to it. Add only the missing decision or exception. Never invent a counterexample, a measured benefit or a threshold.
 
-Pair `knowledge/<topic>/<id>.md` with `knowledge/<topic>/<id>.zh-CN.md`. Either language may initiate a change. Keep metadata, inline literals, units, numbers, scope, branches and limitations aligned. Use the [Chinese labels](CARD.zh-CN.md) exactly. Readers must be able to apply or reject the rule without the old chat. A card is a guide to a test. It cannot establish the result of a new test.
+Pair `knowledge/<topic>/<id>.md` with `knowledge/<topic>/<id>.zh-CN.md`. Either language may initiate a change. Keep metadata, inline literals, units, numbers, scope, branches and limitations aligned. Readers must be able to apply or reject the rule without the old chat. A card is a guide to a test. It cannot establish the result of a new test.
 
 Use a lowercase slug for `id` and `domain`. Lists use JSON string arrays inside flat YAML. Optional `projects`, `hardware` and `tags` aid discovery. Optional `requires` and `excludes` are exact, case-sensitive `key=value` facts, never expressions. Use stable observable conditions only. A missing condition requires verification. A contradictory requirement or matching exclusion rules out application. Leave out selectors if the record cannot support them.
 

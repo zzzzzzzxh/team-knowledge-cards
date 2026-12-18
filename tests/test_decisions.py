@@ -7,6 +7,7 @@ import contextlib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "skills" / "knowledge-distill" / "templates"
 spec = importlib.util.spec_from_file_location("kb", ROOT / "tools" / "knowledge.py")
 kb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kb)
@@ -21,7 +22,7 @@ class Decisions(unittest.TestCase):
         dest.mkdir(parents=True)
         self.en = dest / "distinguish-probe-direction.md"
         for suffix in (".md", ".zh-CN.md"):
-            body = (ROOT / ("CARD" + suffix)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
+            body = (TEMPLATES / ("CARD" + suffix)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
             (dest / ("distinguish-probe-direction" + suffix)).write_text(body, encoding="utf8")
         self.groups, self.errors = kb.read_pairs(self.root)
         self.assertEqual([], self.errors)

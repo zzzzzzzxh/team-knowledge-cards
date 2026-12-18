@@ -2,7 +2,7 @@
 
 **让一次研发工作中验证过的判断，能被另一个项目、另一位开发人员、另一个 Agent 找到并复核。** 个人贡献知识卡，团队维护两份通用 Skill。项目不需要预先接入，也不需要创建固定目录。
 
-[English](design.md) · [蒸馏 Skill](../skills/knowledge-distill/SKILL.zh-CN.md) · [使用 Skill](../skills/knowledge-use/SKILL.zh-CN.md) · [客户端](../adapters/README.zh-CN.md) · [知识卡格式](../CARD.zh-CN.md)
+[English](design.md) · [蒸馏 Skill](../skills/knowledge-distill/SKILL.zh-CN.md) · [使用 Skill](../skills/knowledge-use/SKILL.zh-CN.md) · [客户端](../adapters/README.zh-CN.md)
 
 **试用版。** 三端的安装与显式调用已做隔离检查。真实项目的自动触发、跨端交接和独立收益仍需验收。查库为空是有效结果，第一次确认保存后才需要创建卡片的主题目录。
 
@@ -78,7 +78,7 @@ python3 -IB "$TEAM_CARDS_CLI" mounted --open '实际选中的卡片ID' --lang zh
 
 ### 如何判断一张卡能不能用
 
-提炼前，先写清读者可能做错什么、第一项检查如何改变决定、什么情况下不该用。没有新增动作的通用建议直接跳过。新卡按[知识卡格式](../CARD.zh-CN.md)写成四段，保留易错点、首查、成立时、否则和不适用五个字段。用 `python -B tools/knowledge.py check --review` 检查。已有卡仍可用 `check` 做基础检查。
+提炼前，先写清读者可能做错什么、第一项检查如何改变决定、什么情况下不该用。没有新增动作的通用建议直接跳过。新卡按[知识卡格式](../skills/knowledge-distill/templates/CARD.zh-CN.md)写成四段，保留易错点、首查、成立时、否则和不适用五个字段。用 `python -B tools/knowledge.py check --review` 检查。已有卡仍可用 `check` 做基础检查。
 
 查卡时先核对当前材料。以一个已确认的对象为单位，给搜索命令追加 `--fact probe=client-to-sandbox --fact goal=outbound-model`。`requires` 为必要条件，`excludes` 为命中任一即排除的条件。已知冲突不返回，`verify` 表示缺条件，`review` 表示旧卡或未声明，`match` 表示该次提供的条件相符。使用人仍须阅读正文。绝不把两个批次的字段合并到一次查询中。
 

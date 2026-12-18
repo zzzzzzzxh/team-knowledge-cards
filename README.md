@@ -1,23 +1,58 @@
 # Team Knowledge Cards
 
-[简体中文](README.zh-CN.md) · [Design and retrieval diagram](docs/design.md#retrieval) · [Card template](CARD.md) · [Client guide](adapters/README.md)
+[简体中文](README.zh-CN.md) · [Design and retrieval diagram](docs/design.md#retrieval) · [Client guide](adapters/README.md)
 
-Turn a verified engineering decision into a bilingual card that another developer can check and reuse. If a conversation contains four attempts and only one worked, **distill** records what worked, the evidence and the exceptions. **Use** checks whether the same decision fits a new task.
+Capture verified decisions from a development conversation and reuse them in your next task.
 
-This repository ships two skills, a search utility and templates. **The library starts empty.** Personal conversations, private configuration and evaluation cards are excluded. The same tools work across projects.
+## Quick start without installation
 
-## Install
-
-Use Git and Python 3.9 or later. Keep the checkout in place so the installed skills can find the tools. The following commands install both skills for one client.
+Clone the repository into your home directory, then paste either prompt below into a development conversation. You can skip the installer and leave your client settings unchanged.
 
 ```sh
-git clone https://github.com/zzzzzzzxh/team-knowledge-cards.git
-cd team-knowledge-cards
+git clone https://github.com/zzzzzzzxh/team-knowledge-cards.git "$HOME/team-knowledge-cards"
+```
+
+The prompts use `~` for your home directory. If you cloned elsewhere or your client cannot expand `~`, substitute the absolute path to a checkout your agent can access. The search and validation tools require Python 3.9 or later.
+
+### Distill a conversation
+
+Use this prompt in the conversation where you solved the problem.
+
+```text
+Read ~/team-knowledge-cards/skills/knowledge-distill/SKILL.md, extract verified lessons from this conversation by problem, choose a topic for each, and show me the English and Chinese drafts for approval before saving each card.
+```
+
+The agent separates failed attempts from verified methods, checks the evidence and looks for duplicates. A conversation may yield several cards or none. By default, the first approved save creates a pair of files under `knowledge/<topic>/` in the checkout. Both versions share an ID and use the suffixes `.md` and `.zh-CN.md`. Saving is local. The skill does not commit or publish cards.
+
+### Use existing knowledge
+
+Use this prompt in a conversation that already describes your task.
+
+```text
+Read ~/team-knowledge-cards/skills/knowledge-use/SKILL.md, search the cards in this checkout, check which ones apply to the current task, and explain what to reuse, the evidence behind it and what to check next.
+```
+
+**A fresh clone has no cards.** Distill your first one or connect an [authorized team library](docs/design.md#local-registration-example). If nothing matches, the agent should identify the gap and continue with current evidence.
+
+## Check and share
+
+Run these commands from the checkout. Review the evidence, translations and scope after the format check. Keep internal decisions in a private library and raw conversations, logs and credentials in approved environments.
+
+```sh
+cd "$HOME/team-knowledge-cards"
+python -B tools/knowledge.py search "sandbox" --lang en
+python -B tools/knowledge.py check --review
+```
+
+## Optional installation and shortcuts
+
+If you often work across projects, register both skills with your development client to use shorter commands. The example uses Codex. For another client, replace `codex` in both commands using the table below.
+
+```sh
+cd "$HOME/team-knowledge-cards"
 python -B install.py install --client codex
 python -B install.py status --client codex
 ```
-
-Replace `codex` in both commands for another client. Restart the client or start a new session. DeepSeek Harness needs its skills plugin enabled. Install on the development client only.
 
 | Client | Install option | Distill this conversation | Apply prior knowledge |
 |---|---|---|---|
@@ -25,38 +60,10 @@ Replace `codex` in both commands for another client. Restart the client or start
 | Claude Code | `--client claude` | `/knowledge-distill` | `/knowledge-use` |
 | DeepSeek Harness | `--client dsh` | `/knowledge-distill` | `/knowledge-use` |
 
-The client may select a skill from the task description. Use the explicit command for a predictable invocation. The optional `--with-guidance` install flag adds a managed trigger block to the client's user instructions. By default the installer only installs the skills.
+Keep the checkout in place and restart the client or start a new session. The client may select a skill automatically. You can also use the commands above. DeepSeek Harness requires its skills plugin. Install only on your development client.
 
-## Save a decision and reuse it in another session
+The installer copies the skills by default. The optional `--with-guidance` flag adds a managed trigger block to the client's user instructions. See the [design notes](docs/design.md) for isolated trials and remote mounts.
 
-**1. Distill in the conversation where you solved the problem.** The examples below use Codex. If the conversation predates installation, ask the client to read `skills/knowledge-distill/SKILL.md` in this checkout first.
-
-> $knowledge-distill Extract reusable decisions from this conversation. Separate issues and failed attempts from verified methods. Show the bilingual drafts and wait for my approval before saving.
-
-The skill proposes a topic, checks for duplicates and lets you approve, revise or skip each item. Insufficient evidence can yield zero cards. The first approved save creates a pair under `knowledge/<topic>/` in the checkout. Both files have the same ID with `.md` and `.zh-CN.md` suffixes. An existing card can receive a correction or more evidence. Saving is local and makes no commit.
-
-**2. Ask a new question in another session.** Suppose you saved a card about health checks.
-
-> $knowledge-use A client got HTTP 200 from the sandbox. Does that prove the sandbox can reach the model? Check the current evidence and suggest the next step.
-
-Expect applicable conditions, a source and a check. A successful inbound probe leaves outbound connectivity unverified. If no card fits, the agent should identify the gap and work from the current evidence.
-
-**3. Check the pair before sharing.** Run the checks from the checkout root.
-
-```sh
-python -B tools/knowledge.py search "sandbox" --lang en
-python -B tools/knowledge.py check --review
-```
-
-Publish only material cleared for public release. Keep internal decisions in a [separately registered library](docs/design.md#local-registration-example) for review by authorized developers. Keep raw logs, credentials and transcripts in approved environments.
-
-## Update, uninstall and test
-
-```sh
-git pull --ff-only
-python -B install.py install --client codex
-```
-
-Run `python -B install.py uninstall --client codex` to remove the installation. Saved cards remain. Use the two new entry points if upgrading from the previous version. Manually installed legacy skills remain untouched.
-
-Run `python -B -m unittest discover -s tests -p test_mounted.py` to try the retrieval and access checks with temporary fixtures. This leaves the library empty. See the [design notes](docs/design.md) for isolated trials and remote mounts.
+- To update, run `git pull --ff-only` in the checkout. If you installed the skills, repeat the installation command to refresh the client copies.
+- Run `python -B install.py uninstall --client codex` to remove the installation. Saved cards remain.
+- Run `python -B -m unittest discover -s tests -p test_mounted.py` to verify permissions, search and reading by ID with temporary fixtures. The test leaves your library unchanged.

@@ -2,7 +2,7 @@
 
 **A decision verified during one engineering task should be discoverable and checkable by another developer, project or agent.** Developers contribute knowledge cards. The team maintains two shared skills. New projects require no advance registration or fixed directory structure.
 
-[简体中文](design.zh-CN.md) · [Distill](../skills/knowledge-distill/SKILL.md) · [Use](../skills/knowledge-use/SKILL.md) · [Clients](../adapters/README.md) · [Card format](../CARD.md)
+[简体中文](design.zh-CN.md) · [Distill](../skills/knowledge-distill/SKILL.md) · [Use](../skills/knowledge-use/SKILL.md) · [Clients](../adapters/README.md)
 
 **Pilot.** Installation and explicit invocation have been checked in isolated profiles. Automatic use in real projects, cross-client handoff and independent benefit still require acceptance. An empty library is valid. Create topic folders only on the first approved save.
 
@@ -78,7 +78,7 @@ Search compares bilingual headings, tags and text. Component and operation can m
 
 ### Deciding whether a card applies
 
-Before distilling, name the tempting mistake, the first check that changes a decision and a condition that rules the card out. Skip generic guidance that changes no action. Follow [the card format](../CARD.md) with four sections. The five decision fields are Trap, Check, If confirmed, Otherwise and Do not apply. Validate new drafts with `python -B tools/knowledge.py check --review`. Plain `check` also accepts legacy cards.
+Before distilling, name the tempting mistake, the first check that changes a decision and a condition that rules the card out. Skip generic guidance that changes no action. Follow [the card format](../skills/knowledge-distill/templates/CARD.md) with four sections. The five decision fields are Trap, Check, If confirmed, Otherwise and Do not apply. Validate new drafts with `python -B tools/knowledge.py check --review`. Plain `check` also accepts legacy cards.
 
 Read the current evidence first. For one verified target, append `--fact probe=client-to-sandbox --fact goal=outbound-model` to a search. `requires` contains necessary facts. Any matching `excludes` condition rules out a card. The tool filters known conflicts. `verify` means a missing condition, `review` an unscoped card and `match` compatible supplied conditions. Review the text before use. Do not combine observations from separate runs in a query.
 

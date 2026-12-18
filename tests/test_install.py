@@ -150,6 +150,19 @@ class InstallationTest(unittest.TestCase):
                 self.assertEqual(snapshot(self.home), before)
                 path.unlink()
 
+    def test_templates_travel_with_distill_and_are_removed_on_uninstall(self):
+        source = self.repo / "skills" / "knowledge-distill" / "templates"
+        source.mkdir()
+        for name in ("CARD.md", "CARD.zh-CN.md"):
+            (source / name).write_text(name, encoding="utf8")
+        self.command("install")
+        for client in CLIENTS:
+            target = self.home / ("." + client) / "skills" / "knowledge-distill" / "templates"
+            self.assertEqual(snapshot(source), snapshot(target))
+        self.command("uninstall")
+        for client in CLIENTS:
+            self.assertFalse((self.home / ("." + client) / "skills" / "knowledge-distill").exists())
+
     def test_relative_environment_override(self):
         env = dict(os.environ, CODEX_HOME="project-relative",
                    HOME=str(self.home), USERPROFILE=str(self.home))

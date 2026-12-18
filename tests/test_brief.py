@@ -7,6 +7,7 @@ import json
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+TEMPLATES = ROOT / "skills" / "knowledge-distill" / "templates"
 
 
 class Brief(unittest.TestCase):
@@ -21,7 +22,7 @@ class Brief(unittest.TestCase):
         self.config.write_text(json.dumps(dict(knowledge_bases=[
             dict(id="trial", root=str(self.library), visibility="public")])), encoding="utf8")
         for lang in (".md", ".zh-CN.md"):
-            text = (ROOT / ("CARD" + lang)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
+            text = (TEMPLATES / ("CARD" + lang)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
             (self.topic / ("distinguish-probe-direction" + lang)).write_text(text, encoding="utf8")
 
     def invoke(self, *args, ok=True):

@@ -1,6 +1,6 @@
 # 客户端使用说明
 
-每个开发客户端在用户级发现两个 Skill，英文和中文文件同目录，只有 `SKILL.md` 作为发现入口。安装器将 [Codex](codex/runtime.zh-CN.md)、[Claude Code](claude/runtime.zh-CN.md) 或 [DSH](dsh/runtime.zh-CN.md) 各自的读取规则和工具库位置附到安装副本末尾。`tools/`、`adapters/` 和 `CARD.zh-CN.md` 均相对工具库根目录。安装后保留该目录。两个 Skill 都可在权限范围内读取当前项目之外的知识库。
+每个开发客户端在用户级发现两个 Skill，英文和中文文件同目录，只有 `SKILL.md` 作为发现入口。安装器将 [Codex](codex/runtime.zh-CN.md)、[Claude Code](claude/runtime.zh-CN.md) 或 [DSH](dsh/runtime.zh-CN.md) 各自的读取规则和工具库位置附到安装副本末尾。`tools/` 和 `adapters/` 相对工具库根目录。蒸馏 Skill 自带 `templates/` 目录。安装后保留该目录。两个 Skill 都可在权限范围内读取当前项目之外的知识库。
 
 | 客户端 | 默认用户级位置 | 显式调用 | 获准读取历史的途径 |
 |---|---|---|---|

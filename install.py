@@ -78,10 +78,10 @@ def render(client, home):
         locations = "\n".join(f"- {label} `{path.as_posix()}`" for label, path in zip(paths, values))
         usage = (
             "从公共库根目录执行以下命令。后续命令同样可在子命令前使用 `--config`。"
-            "`tools/`、`adapters/` 和 `CARD` 开头的路径都相对于该根目录。"
+            "`tools/` 和 `adapters/` 开头的路径相对于该根目录，`templates/` 相对于当前 Skill。"
             if zh else
             "Run this from the public library root. Place `--config` before any subcommand. "
-            "Resolve paths starting with `tools/`, `adapters/` or `CARD` from this root."
+            "Resolve `tools/` and `adapters/` from this root and `templates/` from the current skill."
         )
         example = f'python -B tools/knowledge.py --config "{values[-1].as_posix()}" libraries'
         footer = f"\n\n{instruction.strip()}\n\n{locations}\n\n{usage}\n\n`{example}`\n".encode()

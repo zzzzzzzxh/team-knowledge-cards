@@ -37,6 +37,22 @@ def text_parts(value):
     return ""
 
 
+def hidden_record(row):
+    """Check visibility on supported message envelopes, never on arbitrary tool input."""
+    envelopes = [row, row.get("payload"), row.get("message")]
+    event = row.get("event") if row.get("type") == "session_event" else row
+    if isinstance(event, dict) and isinstance(event.get("data"), dict):
+        data = event["data"]
+        envelopes.extend((event, data, data.get("message")))
+    flags = ("isMeta", "isCompactSummary", "isSidechain", "parent_tool_use_id")
+    return any(
+        item.get("channel") in ("analysis", "reasoning", "thinking")
+        or item.get("type") in ("thinking", "redacted_thinking", "reasoning")
+        or any(item.get(key) for key in flags)
+        for item in envelopes if isinstance(item, dict)
+    )
+
+
 def parse_codex(row):
     if row.get("type") != "response_item":
         return None
@@ -61,6 +77,10 @@ def parse_messages(row):
     content = row.get("content")
     if role not in ("user", "assistant", "call", "tool") or not isinstance(content, str):
         return None
+    # A native event can also carry role/content. Never reinterpret hidden,
+    # forked or bookkeeping events as portable transcript messages.
+    if row.get("type") not in (None, "message", role):
+        return []
     if role in ("call", "tool"):
         call_id = row.get("call_id") or row.get("tool_call_id")
         identity = " ".join(str(v) for v in (row.get("name"), call_id) if v)
@@ -79,6 +99,8 @@ def main():
     parser.add_argument("--format", choices=("auto", *PARSERS), default="auto",
                         help="Default: detect the envelope on each line; 'messages' accepts role/content JSONL")
     parser.add_argument("--find", default="", help="Case-insensitive literal text")
+    parser.add_argument("--locations-only", action="store_true",
+                        help="Print matching line/block numbers and roles without timestamps or excerpts")
     parser.add_argument("--start", type=int, default=1, help="First raw JSONL line, inclusive")
     parser.add_argument("--end", type=int, help="Last raw JSONL line, inclusive")
     parser.add_argument("--start-block", type=int, default=1,
@@ -92,6 +114,17 @@ def main():
     ):
         parser.error("Limits must be positive and --end must be at least --start.")
 
+    try:
+        show_records(args)
+    except Exception as error:
+        # The CLI must keep tracebacks and input bytes out of location results,
+        # including decoder-specific failures such as zlib.error and ZstdError.
+        if args.locations_only:
+            sys.exit("Cannot read the selected export. Check access, encoding, compression and format version.")
+        sys.exit(str(error))
+
+
+def show_records(args):
     shown = 0
     recognized = False
     checked = False
@@ -99,7 +132,7 @@ def main():
     last_projection_text = None
     readers = PARSERS.values() if args.format == "auto" else (PARSERS[args.format],)
     with ExitStack() as stack:
-        for line_no, line in enumerate(open_log(args.path, stack), 1):
+        for line_no, line in enumerate(open_log(args.path.expanduser(), stack), 1):
             if args.end is not None and line_no > args.end:
                 break
             if not line.strip():
@@ -123,6 +156,9 @@ def main():
             except json.JSONDecodeError as exc:
                 raise ValueError(f"Invalid JSONL at line {line_no}: {exc.msg}. Give text or Markdown transcripts directly to the agent.") from exc
             if not isinstance(row, dict):
+                continue
+            if hidden_record(row):
+                recognized = True
                 continue
             if is_dsh_projection_header(row):
                 projected = True
@@ -150,10 +186,17 @@ def main():
                 if shown == args.limit:
                     print(f"More matches. Resume with --start {line_no} --start-block {block_no}.", file=sys.stderr)
                     return
+                shown += 1
+                if args.locations_only:
+                    print(f"L{line_no}#{block_no} {role}")
+                    continue
                 begin = max(0, match - max(0, args.max_chars - len(args.find)) // 3)
                 end = begin + args.max_chars
                 excerpt = ("…" if begin else "") + body[begin:end] + ("…" if end < len(body) else "")
-                if begin and role in ("call", "tool"):
+                has_identity = read is not parse_messages or any(
+                    row.get(key) for key in ("name", "call_id", "tool_call_id")
+                )
+                if begin and role in ("call", "tool") and has_identity:
                     identity, split, _ = body.partition("\n")
                     if split and begin > len(identity) and len(identity) < 180:
                         excerpt = identity + "\n" + excerpt
@@ -161,7 +204,6 @@ def main():
                 event = nested if row.get("type") == "session_event" and isinstance(nested, dict) else row
                 stamp = row.get("timestamp") or row.get("ts") or event.get("time", "")
                 print(f"L{line_no}#{block_no} {stamp} {role}\n{excerpt}\n")
-                shown += 1
     if checked and not recognized:
         raise ValueError("No recognized transcript events in this range. Check --format, widen the range, or supply a speaker-labelled text export.")
     if not shown:
@@ -170,7 +212,4 @@ def main():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    try:
-        main()
-    except (EOFError, OSError, ValueError) as error:
-        sys.exit(str(error))
+    main()

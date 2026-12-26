@@ -1,5 +1,8 @@
 """Reviewable decisions, lexical distractors and scoped evidence."""
 import importlib.util
+import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import io
@@ -7,6 +10,8 @@ import contextlib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+from test_preview import with_source
+
 TEMPLATES = ROOT / "skills" / "knowledge-distill" / "templates"
 spec = importlib.util.spec_from_file_location("kb", ROOT / "tools" / "knowledge.py")
 kb = importlib.util.module_from_spec(spec)
@@ -23,7 +28,8 @@ class Decisions(unittest.TestCase):
         self.en = dest / "distinguish-probe-direction.md"
         for suffix in (".md", ".zh-CN.md"):
             body = (TEMPLATES / ("CARD" + suffix)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
-            (dest / ("distinguish-probe-direction" + suffix)).write_text(body, encoding="utf8")
+            (dest / ("distinguish-probe-direction" + suffix)).write_text(
+                with_source(body, suffix), encoding="utf8")
         self.groups, self.errors = kb.read_pairs(self.root)
         self.assertEqual([], self.errors)
 
@@ -55,6 +61,30 @@ class Decisions(unittest.TestCase):
         kb.check(self.root, groups, errors)
         with self.assertRaisesRegex(ValueError, "Trap"):
             kb.check(self.root, groups, errors, review=True)
+
+    def test_selected_review_still_validates_the_whole_library(self):
+        config = self.root / "test.json"
+        config.write_text(json.dumps({"knowledge_bases": [
+            {"id": "test", "root": str(self.root), "visibility": "private"}]}), "utf8")
+        for card in self.en.parent.glob("distinguish-probe-direction*.md"):
+            legacy = card.with_name(card.name.replace(self.en.stem, "legacy"))
+            text = card.read_text("utf8").replace(self.en.stem, "legacy").replace("**Trap**", "Note")
+            legacy.write_text(text, "utf8")
+
+        def review(*args):
+            return subprocess.run([sys.executable, "-B", ROOT / "tools/knowledge.py", "--config",
+                                   config, "check", "--library", "test", *args],
+                                  capture_output=True, encoding="utf8")
+
+        good = ("--review", "--id", self.en.stem)
+        result = review(*good)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for args in (("--review",), ("--review", "--id", "legacy"),
+                     ("--review", "--id", "missing"), ("--id", self.en.stem)):
+            with self.subTest(args=args):
+                self.assertNotEqual(review(*args).returncode, 0)
+        (self.en.parent / "legacy.zh-CN.md").unlink()
+        self.assertNotEqual(review(*good).returncode, 0)
 
     def test_unscoped_never_infers_match(self):
         self.assertEqual(kb.applicability({"id": "demo"}, {"id": "demo"}), "review")

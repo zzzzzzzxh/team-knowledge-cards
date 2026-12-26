@@ -34,6 +34,7 @@ class Brief(unittest.TestCase):
 
     def test_unsegmented_query(self):
         out = self.invoke("能不能确认沙箱访问模型的路径已经通了", "--lang", "zh-CN")
+        self.assertEqual(self.invoke("能不能确认沙箱访问模型的路径已经通了", "--lang", "zh"), out)
         self.assertIn("HTTP 200", out)
         self.assertIn("不适用", out)
         self.assertEqual(out.count("knowledge/probe/"), 1)
@@ -41,11 +42,13 @@ class Brief(unittest.TestCase):
 
     def test_no_match_and_conflict(self):
         for args in (["fibonacci graph traversal"], ["非常感谢你们"],
+                     ["evidence shows"], ["边界与复核"], ["if confirmed otherwise"], ["after"],
                      ["health check", "--fact", "goal=client-health-only"]):
             self.assertNotIn("HTTP 200", self.invoke(*args))
 
     def test_english_and_invalid(self):
         self.assertIn("HTTP 200", self.invoke("service health check"))
+        self.assertEqual("", self.invoke("?", ok=False))
         self.invoke("probe", "--limit", "20", ok=False)
         next(self.topic.glob("*.zh-CN.md")).unlink()
         self.invoke("health", ok=False)

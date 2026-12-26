@@ -97,6 +97,7 @@ class MountedTest(unittest.TestCase):
         return json.loads(lines[1]), "\n".join(lines[2:-1])
 
     def test_lookup_uses_component_and_intent_across_languages(self):
+        self.assertEqual(self.cli(*QUERY, "--lang", "zh"), self.cli(*QUERY, "--lang", "zh-CN"))
         for extra in ((), ("--exact", "ABSENT-002")):
             with self.subTest(extra=extra):
                 response = self.cli(*QUERY, *extra, "--lang", "zh-CN")
@@ -118,6 +119,49 @@ class MountedTest(unittest.TestCase):
         self.assertEqual(results[0]["id"], "zelda")
         self.assertTrue(results[0]["exact"])
         self.assertNotIn("Inspect the rim", str(results))
+
+    def test_shorter_literal_is_not_an_exact_match(self):
+        pair(self.cards, "acorn", "Polish frostwheel", "LILAC-7310")
+        results = self.cli(*QUERY, "--exact", "LILAC-731")["results"]
+        self.assertEqual([row["id"] for row in results if row["exact"]], ["zelda"])
+        self.assertEqual(results[0]["id"], "zelda")
+
+    def test_exact_card_id_precedes_mentions_in_another_card(self):
+        pair(self.cards, "acorn", "Polish frostwheel", "zelda")
+        results = self.cli(*QUERY, "--exact", "zelda")["results"]
+        self.assertEqual(results[0]["id"], "zelda")
+
+    def test_specific_operation_in_body_beats_same_component_distractors(self):
+        topic = self.cards / "knowledge/workshop"
+        zh = topic / "zelda.zh-CN.md"
+        zh.write_text(zh.read_text("utf8").replace("检查轮缘", "检查轮缘并润滑"), "utf8")
+        results = self.cli("--component", "frostwheel", "--intent", "润滑")["results"]
+        self.assertEqual(results[0]["id"], "zelda")
+        self.assertIn("润滑", results[0]["intent"])
+
+    def test_transferable_operation_beats_component_only(self):
+        pair(self.cards, "acorn", "Polish sunwheel", "TULIP-232")
+        results = self.cli("--component", "sunwheel", "--intent", "balance")["results"]
+        self.assertEqual(results[0]["id"], "amber")
+        self.assertEqual(results[0]["component"], [])
+        self.assertEqual(results[0]["intent"], ["balance"])
+
+    def test_short_component_names_remain_distinct(self):
+        components = {"zed": "C++", "elf": "C#", "owl": "R", "ash": "C"}
+        for key, component in components.items():
+            pair(self.cards, key, "Compile " + component, "compiler")
+        for key, component in components.items():
+            with self.subTest(component=component):
+                results = self.cli("--component", component, "--intent", "compile",
+                                   "--exact", component)["results"]
+                self.assertEqual(results[0]["id"], key)
+                self.assertEqual(results[0]["component"], [component.casefold()])
+                self.assertEqual([r["id"] for r in results if r["exact"]], [key])
+
+    def test_short_card_id_does_not_tag_an_article_as_an_exact_hit(self):
+        pair(self.cards, "a", "Balance sunwheel", "MINT")
+        results = self.cli(*QUERY, "--exact", "a")["results"]
+        self.assertEqual([row["id"] for row in results if row["exact"]], ["a"])
 
     def test_broken_body_or_translation_blocks_both_actions(self):
         card = self.cards / "knowledge/workshop/zelda.zh-CN.md"
@@ -141,6 +185,14 @@ class MountedTest(unittest.TestCase):
         pair(self.cards, "zelda", "Polish frostwheel", "LILAC-731", 'requires: ["site=indoor"]\n')
         args = ("--fact", "site=outdoor")
         results = self.cli(*QUERY, "--exact", "LILAC-731", *args)["results"]
+        self.assertNotIn("zelda", [row["id"] for row in results])
+        self.cli("--open", "zelda", *args, ok=False)
+
+    def test_updated_scope_overrides_an_exact_id_on_the_next_read(self):
+        args = ("--fact", "edition=current")
+        self.assertEqual(self.cli(*QUERY, "--exact", "zelda", *args)["results"][0]["id"], "zelda")
+        pair(self.cards, "zelda", "Polish frostwheel", "LILAC-731", 'requires: ["edition=legacy"]\n')
+        results = self.cli(*QUERY, "--exact", "zelda", *args)["results"]
         self.assertNotIn("zelda", [row["id"] for row in results])
         self.cli("--open", "zelda", *args, ok=False)
 

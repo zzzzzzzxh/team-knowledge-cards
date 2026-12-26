@@ -64,6 +64,8 @@ class KnowledgeTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", *command, *args],
                                 cwd=self.root, capture_output=True, encoding="utf-8")
         self.assertNotIn("Traceback", result.stderr)
+        if args[0] == "open":
+            self.assertNotIn(str(self.private), result.stderr)
         self.assertEqual(result.returncode == 0, success, (args, result.stdout, result.stderr))
         return result.stdout
 
@@ -93,6 +95,59 @@ class KnowledgeTest(unittest.TestCase):
         self.register({**self.entry, "root": str(self.root / "missing")})
         self.assertEqual(self.cli("search", "probe", "--library", "team", success=False), "")
 
+    def test_same_id_and_relative_path_keep_the_library_name(self):
+        pair(self.public)
+        pair(self.private)
+        self.register(self.entry)
+        guide = self.public / "skills/knowledge-use/SKILL.md"
+        guide.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "skills/knowledge-use/SKILL.md", guide)
+        for library in ("public", "team"):
+            lookup = self.cli("search", "probe", "--library", library)
+            self.assertIn(f"library={library}\n", lookup)
+            reply = self.cli("brief", "probe", "--library", library)
+            record, = json.loads(reply.splitlines()[-1])
+            self.assertEqual((record["library"], record["id"]), (library, "probe"))
+            self.assertNotIn(str(self.private), lookup + reply)
+
+    def test_changed_sign_and_exponent_are_not_translation_equivalent(self):
+        for left, right in [("-0.5%", "0.5%"), ("1e-5", "1e5"), ("+2", "-2"), ("W4", "W8")]:
+            with self.subTest(left=left, right=right):
+                pair(self.public, EN.replace("80%", left), ZH.replace("80%", right))
+                self.cli("check", success=False)
+        pair(self.public, EN.replace("80%", "-1.6e-5"), ZH.replace("80%", "−1.6e-5"))
+        self.cli("check")
+
+    def test_open_selects_an_explicit_library_id_language_and_scope(self):
+        pair(self.public)
+        self.register(self.entry)
+        args = ("open", "probe", "--library", "team", "--lang", "zh-CN")
+        # A valid public card must not mask an empty team library.
+        self.assertEqual(self.cli(*args, success=False), "")
+        meta = META.replace("domain: lab", 'domain: lab\nrequires: ["edition=current"]')
+        en = EN.replace(META, meta).replace("80%", "95%")
+        zh = ZH.replace(META, meta).replace("80%", "95%")
+        folder = pair(self.private, en, zh)
+        out = self.cli(*args, "--fact", "edition=current")
+        lines = out.strip().splitlines()
+        self.assertEqual((lines[0], lines[-1]), ("BEGIN_TEAM_CARD", "END_TEAM_CARD"))
+        header = json.loads(lines[1])
+        self.assertEqual(header["library"], "team")
+        self.assertEqual(header["path"], "knowledge/lab/novel/part/probe.zh-CN.md")
+        self.assertEqual(header["metadata"]["id"], "probe")
+        self.assertEqual(header["scope"], "match")
+        self.assertEqual("\n".join(lines[2:-1]), zh[len(meta):].strip())
+        self.assertIn("80%", self.cli("open", "probe", "--library", "public"))
+        self.assertEqual(self.cli(*args, "--fact", "edition=legacy", success=False), "")
+        self.assertEqual(self.cli("open", "probe", success=False), "")
+        for key in ("unknown", "probe.md", "../probe", str(folder / "probe.md")):
+            with self.subTest(key=key):
+                self.assertEqual(self.cli("open", key, "--library", "team", success=False), "")
+        (folder / "probe.md").unlink()
+        self.assertEqual(self.cli(*args, success=False), "")
+        self.register()
+        self.assertEqual(self.cli(*args, success=False), "")
+
     def test_rules_are_selected_by_action_language_and_library(self):
         self.register(self.entry)
         rules = self.private / "domains" / "demo"
@@ -117,9 +172,48 @@ class KnowledgeTest(unittest.TestCase):
             with self.subTest(term=term):
                 hits = self.cli("search", term, "--lang", lang)
                 self.assertEqual(hits.count("knowledge/"), 1)
+                self.assertIn("id=probe\n", hits)
                 self.assertIn("knowledge/lab/novel/part/" + expected, hits)
         self.cli("search", "?", success=False)
         self.cli("search", "probe", "--limit", "0", success=False)
+
+    def test_search_handles_mixed_scripts_and_ignores_template_noise(self):
+        pair(self.public)
+        for query in ("怎样核对探头的校准记录", "toy设备校准记录"):
+            with self.subTest(query=query):
+                self.assertIn("probe.md", self.cli("search", query))
+        for query in ("prob", "what evidence shows", "projects tags"):
+            with self.subTest(query=query):
+                self.assertEqual(self.cli("search", query), "")
+
+    def test_chinese_language_aliases_select_the_same_translation(self):
+        pair(self.public)
+        expected = self.cli("search", "probe", "--lang", "zh-CN")
+        for variant in ("zh", "zh-cn", "zh_CN"):
+            with self.subTest(variant=variant):
+                self.assertEqual(self.cli("search", "probe", "--lang", variant), expected)
+        opened = self.cli("open", "probe", "--library", "public", "--lang", "zh")
+        self.assertIn("probe.zh-CN.md", opened)
+        self.assertEqual(self.cli("search", "probe", "--lang", "zh-TW", success=False), "")
+
+    def test_short_id_does_not_match_an_article_in_prose(self):
+        folder = pair(self.public)
+        for key in ("a", "c", "r"):
+            for suffix, body in ((".md", EN), (".zh-CN.md", ZH)):
+                text = body.replace("id: probe", "id: " + key).replace("antenna", key)
+                (folder / (key + suffix)).write_text(text, "utf8")
+        for key in ("a", "c", "r"):
+            with self.subTest(key=key):
+                out = self.cli("search", key)
+                self.assertEqual(out.count("knowledge/"), 1)
+                self.assertIn("/" + key + ".md", out)
+        self.assertEqual(self.cli("search", "a parakeet"), "")
+
+    def test_search_does_not_fold_punctuated_components_into_c(self):
+        pair(self.public, EN.replace("antenna", "C++"), ZH.replace("antenna", "C++"))
+        self.assertIn("probe.md", self.cli("search", "C++"))
+        self.assertEqual(self.cli("search", "C#"), "")
+        self.assertEqual(self.cli("search", "C"), "")
 
     def test_search_sees_edits_and_deletions(self):
         folder = pair(self.public)
@@ -141,6 +235,17 @@ class KnowledgeTest(unittest.TestCase):
         pair(self.public, topic="another")
         self.cli("check", success=False)
 
+    def test_lookup_refuses_drift_in_the_other_translation(self):
+        guide = self.public / "skills/knowledge-use/SKILL.md"
+        guide.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "skills/knowledge-use/SKILL.md", guide)
+        pair(self.public)
+        self.assertIn("80%", self.cli("brief", "probe"))
+        pair(self.public, EN, ZH.replace("80%", "81%"))
+        for action in ("search", "brief"):
+            with self.subTest(action=action):
+                self.assertEqual(self.cli(action, "probe", success=False), "")
+
     def test_malformed_protocol(self):
         for old, new in (("tags:", "domain: lab\ntags:"), ('["toy"]', "[toy]"),
                          ('["toy"]', "[0]"), ("domain: lab", "domain: mobile"),
@@ -152,7 +257,8 @@ class KnowledgeTest(unittest.TestCase):
                 self.cli("check", success=False)
 
     def test_private_data_is_not_returned_as_a_public_hit(self):
-        for text in ("http://10.0.0.1", "192.168.1.3", "172.16.0.2", "api_key=syntheticExample"):
+        for text in ("http://10.0.0.1", "192.168.1.3", "172.16.0.2", "api_key=syntheticExample",
+                     "/Users/example/notes.md"):
             with self.subTest(text=text):
                 pair(self.public, EN.replace("antenna", text), ZH.replace("antenna", text))
                 self.cli("check", success=False)
@@ -162,6 +268,37 @@ class KnowledgeTest(unittest.TestCase):
         self.register(self.entry)
         pair(self.private, EN.replace("antenna", "10.0.0.1"), ZH.replace("antenna", "10.0.0.1"))
         self.cli("check", "--library", "team")
+
+    def test_unsafe_relative_paths_never_reach_results_or_diagnostics(self):
+        self.register(self.entry)
+        for topic in ("10.20.30.40", "api_key=example.test.value", "Users/example"):
+            with self.subTest(topic=topic):
+                folder = pair(self.private, topic=topic)
+                for args in (("open", "probe"), ("check",), ("search", "probe")):
+                    p = subprocess.run([sys.executable, "-B", self.tool, "--config", self.config,
+                                        *args, "--library", "team"],
+                                       cwd=self.root, capture_output=True, encoding="utf8")
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertEqual(p.stdout, "")
+                    self.assertNotIn(topic, p.stderr)
+                    self.assertNotIn("probe.md", p.stderr)
+                for card in folder.glob("*.md"):
+                    card.unlink()
+
+    def test_private_validation_failure_withholds_paths_and_credentials(self):
+        self.register(self.entry)
+        for marker in ("api_key=test.not-a-secret", "Authorization: Bearer example.test.token"):
+            with self.subTest(marker=marker):
+                pair(self.private, EN.replace("level", marker), ZH.replace("level", marker),
+                     topic="withheld-topic")
+                p = subprocess.run([sys.executable, "-B", self.tool, "--config", self.config,
+                                    "search", "probe", "--library", "team"],
+                                   cwd=self.root, capture_output=True, encoding="utf-8")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertEqual(p.stdout, "")
+                self.assertIn("invalid-library", p.stderr)
+                for hidden in (marker, "withheld-topic", "probe.md", str(self.private)):
+                    self.assertNotIn(hidden, p.stderr)
 
     def test_links_and_path_escape(self):
         pair(self.public, EN + "[more](probe.md)", ZH + "[更多](probe.zh-CN.md)")
@@ -174,6 +311,46 @@ class KnowledgeTest(unittest.TestCase):
                 self.cli("check", success=False)
         pair(self.public, EN + "[x](probe.md)", ZH + "[x](probe.md)")
         self.cli("check", success=False)
+
+    def test_fragment_requires_unique_explicit_anchor_in_each_language(self):
+        link = "\n\n[More](#sample-point)\n\n"
+        anchor = '<a id="sample-point"></a>'
+        pair(self.public, EN + link + anchor, ZH + link + anchor)
+        self.cli("check")
+        for bad in ("", "### Sample point", "```\n" + anchor + "\n```",
+                    "<!--\n" + anchor + "\n-->", anchor + "\n\n" + anchor,
+                    '<pre>\n\n' + anchor + "\n\n</pre>"):
+            with self.subTest(bad=bad):
+                pair(self.public, EN + link + anchor, ZH + link + bad)
+                self.cli("check", success=False)
+        pair(self.public, EN + link + anchor,
+             ZH + (link + anchor).replace("sample-point", "other-point"))
+        self.cli("check", success=False)
+
+    def test_cross_card_fragment_needs_the_target_anchor_and_supported_link_syntax(self):
+        target_anchor = '\n\n<a id="section"></a>'
+        folder = pair(self.public)
+        for suffix, body in ((".md", EN), (".zh-CN.md", ZH)):
+            (folder / ("target" + suffix)).write_text(
+                body.replace("id: probe", "id: target") + target_anchor, "utf8")
+        left = EN + "\n\n[More](target.md#section)"
+        right = ZH + "\n\n[More](target.zh-CN.md#section)"
+        pair(self.public, left, right)
+        self.cli("check")
+        for left_link, right_link in (
+            ("[More][ref]\n\n[ref]: target.md#section", "[More][ref]\n\n[ref]: target.zh-CN.md#section"),
+            ('<a href="target.md#section">More</a>', '<a href="target.zh-CN.md#section">More</a>'),
+            ("[More](target.md#absent)", "[More](target.zh-CN.md#absent)"),
+        ):
+            with self.subTest(left=left_link):
+                pair(self.public, EN + "\n\n" + left_link, ZH + "\n\n" + right_link)
+                self.cli("check", success=False)
+
+    def test_legacy_topic_remains_readable_but_requires_migration_for_review(self):
+        pair(self.public, topic="Lab_Archive")
+        self.cli("check")
+        self.assertIn("Lab_Archive/probe.md", self.cli("search", "probe"))
+        self.cli("check", "--review", "--id", "probe", success=False)
 
     def test_symlink_boundary(self):
         pair(self.private)

@@ -1,5 +1,6 @@
 """CLI tests. Every install targets a disposable user profile."""
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = {"codex": "AGENTS.md", "claude": "CLAUDE.md", "dsh": "AGENTS.md"}
@@ -22,12 +24,15 @@ class InstallationTest(unittest.TestCase):
     def setUp(self):
         location = tempfile.TemporaryDirectory()
         self.addCleanup(location.cleanup)
-        tmp = Path(location.name)
+        tmp = Path(location.name).resolve()
         self.repo = tmp / "repo"
         self.home = tmp / "home with spaces"
         self.repo.mkdir()
         self.home.mkdir()
         shutil.copy2(ROOT / "install.py", self.repo)
+        self.helper = self.repo / "tools/knowledge.py"
+        self.helper.parent.mkdir()
+        self.helper.write_text("# synthetic helper\n", encoding="utf8")
         for client in CLIENTS:
             shutil.copytree(ROOT / "adapters" / client, self.repo / "adapters" / client)
         for name in SKILLS:
@@ -93,6 +98,70 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(snapshot(self.home), before)
         self.command("uninstall")
         self.assertEqual(snapshot(self.home), before)
+
+    def test_missing_helper_blocks_status_and_reinstall_but_allows_uninstall(self):
+        for client in ("claude", "dsh"):
+            with self.subTest(client=client):
+                self.command("install", client)
+                content = self.helper.read_bytes()
+                self.helper.unlink()
+                before = snapshot(self.home)
+                for action in ("status", "install"):
+                    result = self.command(action, client, success=False)
+                    self.assertIn("required helper", result.stderr)
+                    self.assertNotIn("installed", result.stdout)
+                    self.assertEqual(snapshot(self.home), before)
+                self.command("uninstall", client)
+                self.helper.write_bytes(content)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction fault injection")
+    def test_failed_junction_attempt_is_retryable_and_preserves_foreign_content(self):
+        import _winapi
+
+        spec = importlib.util.spec_from_file_location("isolated_install", self.repo / "install.py")
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        skills = self.home / ".claude/skills"
+        skills.mkdir(parents=True)
+        keep = skills / "unrelated"
+        keep.mkdir()
+        existing_empty = skills / "empty"
+        existing_empty.mkdir()
+        (keep / "keep.txt").write_bytes(b"user content")
+        argv = [self.repo / "install.py", "install", "--client", "claude",
+                "--home", str(self.home), "--link"]
+
+        def partial_create(_source, path):
+            Path(path).mkdir()
+            raise PermissionError("injected junction failure")
+
+        before = set(skills.iterdir())
+        with patch.object(sys, "argv", argv), patch.object(_winapi, "CreateJunction", partial_create):
+            for _ in range(2):
+                with self.assertRaisesRegex(PermissionError, "injected junction failure"):
+                    installer.main()
+                self.assertEqual(set(skills.iterdir()), before)
+        self.assertEqual((keep / "keep.txt").read_bytes(), b"user content")
+        self.assertTrue(existing_empty.is_dir())
+        self.assertFalse((skills.parent / ".team-knowledge-install.json").exists())
+
+        def occupied_create(_source, path):
+            candidate = Path(path)
+            candidate.mkdir()
+            (candidate / "keep.txt").write_bytes(b"do not remove")
+            raise PermissionError("injected occupied failure")
+
+        with patch.object(sys, "argv", argv), patch.object(_winapi, "CreateJunction", occupied_create):
+            with self.assertRaisesRegex(PermissionError, "injected occupied failure"):
+                installer.main()
+        stage, = set(skills.iterdir()) - before
+        self.assertEqual((stage / "junction/keep.txt").read_bytes(), b"do not remove")
+        self.assertFalse((skills / "knowledge-use").exists())
+        self.command("install", "claude")
+        self.assertIn("installed", self.command("status", "claude").stdout)
+        self.command("uninstall", "claude")
+        self.assertEqual((stage / "junction/keep.txt").read_bytes(), b"do not remove")
+        self.assertTrue(existing_empty.is_dir())
 
     def test_global_rules_opt_in_and_unrelated_edits(self):
         path = self.home / ".claude" / "CLAUDE.md"

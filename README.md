@@ -2,24 +2,36 @@
 
 [简体中文](README.zh-CN.md) · [Browse cards](knowledge/) · [Offline walkthrough](docs/onboarding.md)
 
-Turn a verified lesson from one engineering conversation into a reference for the next investigation. Each card comes in English and Simplified Chinese and explains when the advice applies, what supports it and how to verify it.
+Turn a verified lesson from one engineering conversation into a bilingual knowledge card. Developer A captures and contributes the decision. Developer B updates the local library and can use that decision in a different project.
 
-- **[knowledge-distill](skills/knowledge-distill/SKILL.md)** drafts cards from the conversation where you solved a problem.
-- **[knowledge-use](skills/knowledge-use/SKILL.md)** finds relevant cards and checks them against your current project to guide the next step.
+```mermaid
+flowchart LR
+    A["1 · A drafts a card<br/>knowledge-distill"] --> P["2 · A opens a PR<br/>Team review"]
+    P -->|Merge| K[("Team library<br/>main")]
+    K --> B["3 · B updates locally<br/>git pull"]
+    B --> U["4 · B checks the card<br/>knowledge-use"]
+    U -. New evidence or exception .-> A
+    style A fill:#dbeafe,stroke:#2563eb,color:#172554
+    style K fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style U fill:#dbeafe,stroke:#2563eb,color:#172554
+```
 
-## Quick start
+## Set up the local library
+
+Clone the library outside your project. If you have a copy already, open that directory. One copy can serve multiple projects.
 
 ```sh
 git clone https://github.com/zzzzzzzxh/team-knowledge-cards.git
+cd team-knowledge-cards
 ```
 
-One copy serves multiple projects. An agent with local file access can use the skills directly. The paths below are relative to this repository. In a conversation in another project, replace the skill path with the full path to that `SKILL.md` on your machine. You can also [configure your client to call the skills by name](adapters/README.md).
+Run **Git and Python commands in the library root**. Send **prompts in your project conversation**. Replace `skills/.../SKILL.md` with the full path to that file on your machine, or [set up your client to call skills by name](adapters/README.md). If you only want to use existing cards, [start at step 3](#step-3).
 
-## Example 1 · Distill a conversation into a card
+## 1. A distills a card from the original conversation
 
-While investigating a SWE task in uni-agent, you and your agent traced image selection in the source code. You found that different mapping rules can put training and evaluation in different task images even when they mount the same sidecar.
+While investigating a SWE task in uni-agent, A and the agent traced how task images are selected. Training and evaluation can run in different task images even when both mount the same sidecar.
 
-Send this in the **original conversation**.
+A invokes [knowledge-distill](skills/knowledge-distill/SKILL.md) in the **original conversation** that contains the evidence.
 
 ```text
 Read skills/knowledge-distill/SKILL.md. Draft a separate card in English and Simplified Chinese for each verified lesson in this conversation. Include when it applies, the evidence and how to verify it. Show me the drafts first.
@@ -33,11 +45,59 @@ Read skills/knowledge-distill/SKILL.md. Draft a separate card in English and Sim
 >
 > **How to verify**  Check which task image actually started for each run, then perform the same tool operation in both environments.
 
-Review the drafts and destination before approving a save. Keep internal material in an authorized private library.
+## 2. A opens a pull request for team review
 
-## Example 2 · Use the card on a new task
+Check that the draft is safe to share. **Anyone can read branches in this public repository or a public fork.** Keep raw conversations, credentials, internal addresses and restricted logs in an authorized private environment.
 
-A few days later, another developer encounters a startup failure. They have neither the original conversation nor the card name. They ask in their **current project conversation**.
+With a clean working tree, A creates a contribution branch from the latest `main`.
+
+```sh
+git switch main
+git pull --ff-only origin main
+git switch -c docs/sidecar-task-image
+```
+
+After reviewing both languages and the destination, A confirms what to save in the original conversation.
+
+```text
+Save the approved English and Chinese drafts under knowledge/sandbox/ in my local knowledge library. If a card already covers the topic, compare it first and propose only new evidence or conditions. Wait for my approval before revising it. Run the checks and show me the diff. Do not commit or push.
+```
+
+The example card already exists. Reuse it if nothing has changed. For a real change, A checks both files. Substitute the appropriate paths when contributing another card.
+
+```sh
+python -B tools/knowledge.py check --review --grounded
+git add -- knowledge/sandbox/resolve-sidecar-task-image.md knowledge/sandbox/resolve-sidecar-task-image.zh-CN.md
+git diff --cached
+python -B tools/check_public.py
+```
+
+Once the checks pass and the staged content is safe to publish, A commits and pushes the **contribution branch**. Without write access, create a personal fork on GitHub first and replace `origin` in the `git push` command below with the fork's HTTPS URL.
+
+```sh
+git commit -m "Clarify how to verify the task image for a mounted tool"
+git push origin HEAD
+```
+
+Open a pull request from that branch into [`zzzzzzzxh/team-knowledge-cards` on `main`](https://github.com/zzzzzzzxh/team-knowledge-cards/pulls). Explain the problem, the evidence and when the advice would fail. A domain reviewer checks the evidence and scope, then a maintainer merges the PR. **B can pull the change from `main` after the merge.** [Contribution guidelines](CONTRIBUTING.md)
+
+<a id="step-3"></a>
+## 3. B updates the local library
+
+B opens their own `team-knowledge-cards` directory, checks that the working tree is clean and pulls the merged changes.
+
+```sh
+git switch main
+git pull --ff-only origin main
+```
+
+Here `origin` points to the team repository. If B cloned a personal fork, replace `origin` with the remote for the team repository. A fresh clone of the team's `main` already includes the cards merged at the time of cloning.
+
+B can now open [`knowledge/sandbox/resolve-sidecar-task-image.md`](knowledge/sandbox/resolve-sidecar-task-image.md) locally. Card-only updates need no skill reinstall for clients that read or link to this library.
+
+## 4. B uses the card on a new task
+
+B encounters a similar problem and invokes [knowledge-use](skills/knowledge-use/SKILL.md) in **their own project conversation**. They need neither A's conversation nor the card name.
 
 ```text
 Read skills/knowledge-use/SKILL.md and check the team knowledge cards. In uni-agent, training and evaluation mount the same sidecar. Training works but evaluation fails at startup. What should I check first? Cite your source and tell me what evidence is missing.
@@ -48,5 +108,7 @@ Read skills/knowledge-use/SKILL.md and check the team knowledge cards. In uni-ag
 > Compare the task images that actually started. The [task image mapping card](knowledge/sandbox/resolve-sidecar-task-image.md) explains why the same sidecar can run in different environments.
 >
 > Share one sandbox startup record from each run and the first error from evaluation. If the images differ, reproduce the failing tool command in the evaluation image. If the images match, compare mount paths and startup commands. The available evidence leaves the root cause open.
+
+If B verifies a new condition or finds a counterexample, they can return to step 1 and propose a revision to the same card.
 
 [Usage and troubleshooting](docs/usage.md) · [Sample sources](docs/sources.md) · [Contributing](CONTRIBUTING.md) · [Design](docs/design.md) · [Evaluation](evals/README.md)

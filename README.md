@@ -4,14 +4,6 @@
 
 Capture an engineering decision with its evidence and limits. Reuse it across projects.
 
-> **Validation status · 2026-12-26 · Pilot only**
->
-> A real Claude Code request was blocked by **HTTP 401**. DSH has not run real model inference. Passing installation checks does not establish end-to-end client support.
->
-> **There were no independent natural holdout tasks (0).** In 24 exploratory Codex runs, the two Skill arms relying on natural selection **read card bodies in 0 of 12 attempts**. The results cannot be attributed to the cards and do not demonstrate productivity gains or SOTA performance.
->
-> [Historical summary and failure counts](docs/validation.md) · [Separate post-hoc trials with optional guidance](docs/guidance.md)
-
 ## Start with two prompts
 
 Replace the directory with the absolute path of your checkout. A client that can read these files can follow either guide without installation.

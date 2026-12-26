@@ -134,7 +134,8 @@ class PublishedEvidence(unittest.TestCase):
         for locale, suffix in enumerate(SUFFIXES):
             other = SUFFIXES[1 - locale]
             pages = {
-                f"README{suffix}": [f"docs/{name}{suffix}" for name in SCHEMAS],
+                f"README{suffix}": [f"docs/onboarding{suffix}"],
+                f"docs/onboarding{suffix}": [f"validation{suffix}"],
                 f"docs/validation{suffix}": [
                     f"validation{other}", f"guidance{suffix}",
                     f"../evals/paired{suffix}", f"methods{suffix}",

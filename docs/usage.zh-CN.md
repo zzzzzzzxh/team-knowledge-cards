@@ -1,13 +1,22 @@
 # 从提问到跨项目复用
 
-[English](usage.md) · [两句话入口](../README.zh-CN.md) · [客户端配置](../adapters/README.zh-CN.md) · [样例来源](sources.zh-CN.md)
+[English](usage.md) · [快速开始](../README.zh-CN.md) · [客户端配置](../adapters/README.zh-CN.md) · [样例来源](sources.zh-CN.md)
 
-在业务项目之外保留一份仓库。以下命令都从仓库根目录执行。先确认当前版本含有 `demo.py` 和两份操作指南。
+以下命令从知识库根目录执行，需要 Python 3.9 或更高版本。只在对话里读卡时可以跳过这些命令。
+
+## 本地检索自检（可选）
+
+如果 Agent 找不到卡片，先运行这条命令，检查本地工具能否读到随仓示例。
+
+```sh
+python -IB -X utf8 demo.py
+```
+
+看到四个卡片 ID 和 `OK` 表示示例检索与过滤通过。这个检查不会调用模型。若检查通过但 Agent 仍找不到卡片，请核对[客户端配置](../adapters/README.zh-CN.md)和文件读取权限。
 
 ## 先核对，再采用
 
 ```sh
-python -IB -X utf8 demo.py
 python -IB -X utf8 tools/knowledge.py brief "executable_paths Python" --lang zh --library public --fact configuration=executable_paths
 python -IB -X utf8 tools/knowledge.py open avoid-overriding-task-python --lang zh --library public --fact configuration=executable_paths
 ```

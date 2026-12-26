@@ -1,8 +1,10 @@
-# Colleague onboarding and verification
+# Offline walkthrough for drafting and retrieving a card
 
 [简体中文](onboarding.zh-CN.md) · [Daily workflow](usage.md) · [Validation record](validation.md)
 
-From a local checkout root, use PowerShell 7 and Python 3.9+ with the standard library. Run these blocks in the same terminal. They use a fresh temporary practice library, client home and explicit config. Keep `--config` before the subcommand. Record Git and the baseline commit and tree when comparing receipts.
+Draft a bilingual card in a temporary library, then check when a search should return it and when it should be excluded. To try the skills directly in a conversation, start with the [quick start](../README.md).
+
+Open PowerShell 7 in the repository root and use Python 3.9 or later. Run the blocks in order in the same terminal. They use temporary directories and isolated configuration without calling a model. Section 4 also explains how to verify a real client separately.
 
 ## 1. Draft and review a pair
 

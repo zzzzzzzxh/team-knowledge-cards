@@ -20,7 +20,7 @@ python -B install.py status --client all
 
 安装器读取 `CODEX_HOME`、`CLAUDE_CONFIG_DIR` 和 `DSH_HOME`。Claude Code 直接加载整仓插件时可能带 `team-knowledge-cards:` 前缀。Codex 复制模式可能使用短名。DSH 只需在开发会话启用技能插件。若自定义目录已包含本仓库的 `skills/`，不要重复链接。
 
-重开客户端，以实际清单为准。安装器状态只反映本地文件。再让客户端读取一张卡并返回出处。找不到入口时，可按首页的绝对路径直接使用。读取文件和执行 Python 需要分别具备相应权限。
+重开客户端，以实际清单为准。安装器状态只反映本地文件。再让客户端读取一张卡并返回出处。如果清单里没有相应的 Skill，请复制本机仓库中对应的 `SKILL.md` 完整路径，替换[首页示例](../README.zh-CN.md)中的相对路径。读取文件和执行 Python 需要分别具备相应权限。
 
 ## 移除受管入口
 

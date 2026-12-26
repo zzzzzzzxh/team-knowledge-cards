@@ -1,13 +1,22 @@
 # From a question to a reusable card
 
-[简体中文](usage.zh-CN.md) · [Two prompts](../README.md) · [Client setup](../adapters/README.md) · [Source ledger](sources.md)
+[简体中文](usage.zh-CN.md) · [Quick start](../README.md) · [Client setup](../adapters/README.md) · [Source ledger](sources.md)
 
-Use one checkout outside your business projects. Run these commands from its root. Check that your revision includes `demo.py` and both guides.
+Run these commands from the library root with Python 3.9 or later. You can skip them when reading cards directly in a conversation.
+
+## Optional local retrieval check
+
+If your agent cannot find a card, check whether the local tools can read the bundled examples.
+
+```sh
+python -IB -X utf8 demo.py
+```
+
+Four card IDs and `OK` confirm that the sample searches and filters worked. This check makes no model calls. If it passes but your agent still misses cards, check [client setup](../adapters/README.md) and file permissions.
 
 ## Verify before applying
 
 ```sh
-python -IB -X utf8 demo.py
 python -IB -X utf8 tools/knowledge.py brief "executable_paths Python" --library public --fact configuration=executable_paths
 python -IB -X utf8 tools/knowledge.py open avoid-overriding-task-python --library public --fact configuration=executable_paths
 ```

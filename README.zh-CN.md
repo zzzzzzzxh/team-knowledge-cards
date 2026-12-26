@@ -1,44 +1,55 @@
 # Team Knowledge Cards
 
-[English](README.md) · [日常使用](docs/usage.zh-CN.md) · [客户端配置](adapters/README.zh-CN.md) · [样例来源](docs/sources.zh-CN.md) · [设计](docs/design.zh-CN.md) · [评测](evals/README.zh-CN.md) · [同事上手与验证](docs/onboarding.zh-CN.md)
+[English](README.md) · [浏览知识卡](knowledge/) · [离线练习](docs/onboarding.zh-CN.md)
 
-把研发中的判断、证据和失效条件写进同一张卡，在其他项目里按需复用。
+把开发对话中验证过的解决办法整理成中英文 Markdown 卡片。下次遇到类似问题，开发人员和 Agent 都能查到当时的依据、适用条件，以及这次还需要验证什么。
 
-## 先试两句话
+| 你想做什么 | 用哪个 Skill | 在哪里用 |
+| --- | --- | --- |
+| 查找已有经验，判断当前方案是否可行 | [knowledge-use](skills/knowledge-use/SKILL.zh-CN.md) | 正在处理问题的项目对话 |
+| 把已解决的问题整理成卡片 | [knowledge-distill](skills/knowledge-distill/SKILL.zh-CN.md) | 保留了尝试过程和结果的原对话 |
 
-把示例目录替换为本机仓库的绝对路径。只要客户端能读取对应文件，就可以直接使用，无需安装。
+## 第一次使用
 
-**复用经验**时，在遇到问题的项目里发这句。
-
-```text
-请读 D:/tools/team-knowledge-cards/skills/knowledge-use/SKILL.md，工具镜像带了 Python，能直接把 python 放进 executable_paths 吗？请引用来源，并告诉我在当前环境里先查什么。
-```
-
-**沉淀经验**时，在解决问题的原对话里发这句。
-
-```text
-请读 D:/tools/team-knowledge-cards/skills/knowledge-distill/SKILL.md，把这次对话中有证据的决定分别整理成双语知识卡，重复的只提修订，缺证的跳过，先给我看草稿，不落盘。
-```
-
-## 只克隆一次
-
-已有工作副本时跳过克隆。先确认当前版本包含 `demo.py` 和两份 `SKILL.md`，再从仓库根目录运行演示。若缺少这些文件，先与维护者核对目标分支或版本。
+在存放开发工具的目录打开终端，下载这份知识库。已有本地副本可以直接打开它，多个项目共用一份。
 
 ```sh
-git clone https://github.com/zzzzzzzxh/team-knowledge-cards.git "$HOME/team-knowledge-cards"
-cd "$HOME/team-knowledge-cards"
+git clone https://github.com/zzzzzzzxh/team-knowledge-cards.git
+cd team-knowledge-cards
 ```
 
-确认当前版本包含 `demo.py` 后，再运行演示。
+用 Codex、Claude Code 或 DSH 打开 `team-knowledge-cards` 目录。下面两句话可以直接发给能读取本地文件的 Agent，无需先注册 Skill。
 
-```sh
-python -IB -X utf8 demo.py
+### 1. 用一张卡审查配置
+
+假设任务已经在用 Python，新接入的工具也带了一套 Python。你想让工具运行，又不影响原来的任务。
+
+```text
+请读 skills/knowledge-use/SKILL.md。任务用 python 启动，工具也自带 Python。能在 executable_paths 里把 python 指向工具的解释器吗？请引用相关知识卡，告诉我先查什么、怎么验证。
 ```
 
-离线演示只需 Python 3.9 及以上版本和标准库。看到四个卡片 ID 和 `OK` 即表示样例检查通过。无需登录，不改客户端设置。
+可以对照[解释器冲突卡](knowledge/sandbox/avoid-overriding-task-python.zh-CN.md)查看回答。关键是先查任务当前用的是哪个解释器。同名映射可能覆盖它。如果任务依赖原来的 Python，就保留原命令，用完整路径启动工具，再分别验证任务和工具能否正常运行。
 
-第一句会用到[解释器冲突卡](knowledge/sandbox/avoid-overriding-task-python.zh-CN.md)。先查任务当前使用哪个解释器，再判断映射是否会覆盖它。第二句可以先限定只读[练习材料](examples/observations.md)，再用获准的项目材料练习。
+### 2. 把解决过程整理成卡片
 
-[日常使用指南](docs/usage.zh-CN.md)说明如何复核草稿、验证出处、一次配置多个客户端，以及更新和回滚。
+另开一个对话，仍然打开这个目录。用[随仓练习记录](examples/observations.md)试一次提炼。
 
-[贡献与删除流程](CONTRIBUTING.zh-CN.md) · [方法与版本](docs/methods.zh-CN.md) · [对照评测](evals/paired.zh-CN.md)
+```text
+请读 skills/knowledge-distill/SKILL.md，根据 examples/observations.md 提炼可复用的经验。先查重，再给我看双语草稿或对已有卡的修改建议，暂不写入文件。
+```
+
+这份练习和上面的卡讨论的是同一个问题。已有卡覆盖了全部证据时，Agent 应说明可以直接复用。记录中没有运行结果，因此不能写成“已经验证通过”。
+
+## 在自己的项目里用
+
+留在你的项目对话里，把提示词中的相对路径换成对应 `SKILL.md` 的**完整路径**，再问你正在处理的问题。经常跨项目使用时，可以[配置客户端按名称调用](adapters/README.zh-CN.md)。
+
+解决问题后，在保留了排查过程的原对话中使用下面这句。把占位符（含尖括号）替换为[提炼指南](skills/knowledge-distill/SKILL.md)在本机的完整路径。
+
+```text
+请读 <knowledge-distill/SKILL.md 的完整路径>，把这次对话里有证据的解决办法分别整理成双语知识卡。说明什么情况下适用、怎么验证、什么时候需要重查。先给我审阅，暂不保存。
+```
+
+保存前核对来源和目标知识库。内部资料只留在获准的私有位置，公开卡不要包含原始对话、凭据或个人信息。
+
+[日常使用与排障](docs/usage.zh-CN.md) · [样例来源](docs/sources.zh-CN.md) · [贡献与维护](CONTRIBUTING.zh-CN.md) · [设计](docs/design.zh-CN.md) · [评测](evals/README.zh-CN.md)

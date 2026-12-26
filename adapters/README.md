@@ -20,7 +20,7 @@ Links point at the original checkout. Keep it available. For managed copies of t
 
 The installer respects `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `DSH_HOME`. A direct Claude Code plugin can add the `team-knowledge-cards:` prefix. Codex copies can use short names. Enable the DSH skill plugin in the development session only. Avoid duplicate links if its custom directories already include this checkout's `skills/`.
 
-Reopen the client and check the actual list. Installer status checks the local layout and the required checkout helper at `tools/knowledge.py`. A missing, redirected, empty or unreadable helper fails status and installation. Managed uninstall remains available. If Windows denies junction creation, resolve the permission issue or retry with copy mode. Check that the client can read a card and report its source. If discovery fails, use the absolute paths on the homepage. File access and permission to run Python are separate.
+Reopen the client and check the actual list. Installer status checks the local layout and the required checkout helper at `tools/knowledge.py`. A missing, redirected, empty or unreadable helper fails status and installation. Managed uninstall remains available. If Windows denies junction creation, resolve the permission issue or retry with copy mode. Check that the client can read a card and report its source. If the skill is missing from the list, replace the relative path in the [README example](../README.md) with the full path to the corresponding `SKILL.md` on your machine. File access and permission to run Python are separate.
 
 ## Remove managed entries
 

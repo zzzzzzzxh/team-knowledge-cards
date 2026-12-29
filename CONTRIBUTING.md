@@ -16,16 +16,16 @@ Obtain approval for the destination, tool and service **before** extraction. Sel
 
 ## Propose or revise
 
-1. Search by action and component. Choose a stable verb-object ID. Use `knowledge/<topic>/<id>.md` and `<id>.zh-CN.md` with the same ID, facts, literal values and limits. Group topics by validated use, without a fixed project taxonomy. For new names, each topic segment, ID and domain uses ASCII lowercase letters and digits, with single hyphens between words (for example, `runtime/sidecar-tools`). Windows device names are reserved. The ID is library-wide; the two filenames use that ID exactly. Keep an existing ID or domain that uses the older lowercase underscore/hyphen syntax. Older topic paths remain readable by the basic check and lookup. For strict review, move both files together to a canonical topic and update their incoming relative links. Preserve the ID and review the resulting paths before saving.
-2. Create a pair only when a verified observation changes a decision. A repeated use can add a new dated observation if it extends confidence or scope. Do not duplicate a prior rule or convert a successful build into a claim about execution.
-3. Cite an observation date and a full revision, file and lines for every decisive fact. Check the file at that revision and whether it is on the claimed branch. Use exact selectors for independently verified variants. Explicitly name expiration triggers, contrary observations and the smallest check that resolves uncertainty. A shared decision key can flag competing values. It cannot resolve them.
-4. Show both drafts or paired diffs. The developer may revise, approve selected items or skip. Recheck the preview token before an approved save. This guards against stale review, not concurrent writes. Never commit or share from a draft action. Get a separate review covering language parity, privacy, applicability and the evidence for each claim.
-5. Include one counterexample and the verification result in the review. Changes affecting acceptance or recurring failure should also propose a **separate** regression. Keep private prompts and verdicts outside this tree. Only independently approved synthetic demonstrations belong in repository tests. Track code dependencies when meaningful. A changed dependency triggers review, not automatic rewriting of a frozen case.
+1. Search by component and action. Have the agent read the candidates and compare scope, checks and conclusions. Reuse an existing decision or add new evidence to it. Create a card for a distinct decision. You can discuss candidates in one language first.
+2. Keep `knowledge/<topic>/<id>.md` and `<id>.zh-CN.md` together. Use a stable verb-object ID unique within the library. New topic segments, IDs and domains use lowercase ASCII letters and digits with single hyphens between words, for example `runtime/sidecar-tools`. Avoid Windows device names. You can revise an existing card in place under its original ID, domain and topic. For a separate migration, keep the ID, move both files and update inbound links.
+3. Use the four template sections. Prompts such as **Trap** and **Check** are optional. Describe what you observed. Include a **Source** line with the observation date and a full commit, path and lines or an approved record locator. Distinguish code inspection from execution. State when the advice expires, a counterexample and the smallest check that distinguishes the outcomes. Review both sources when decision keys conflict.
+4. Match metadata, conditions and source records across translations. Tag and condition order may vary. The agent and domain reviewer check which values, units, comparisons and exceptions apply to each object. Wording and repetition may differ. Run `preview` on the pair and show both drafts or diffs, evidence and destination. After approval, repeat with `--expect` before saving. A review value takes no lock. Commits and sharing require separate authorization.
+5. Report the result of checking the counterexample. Propose a separate regression for consequential or recurring mistakes. Keep private prompts and verdicts outside this tree. Use independently approved synthetic examples in tests. Revisit changed dependencies and preserve frozen cases and rubrics.
 
 ## Before requesting review
 
 ```sh
-python -IB -X utf8 tools/knowledge.py check --review --grounded
+python -IB -X utf8 tools/knowledge.py check --review
 python -IB -X utf8 demo.py
 python -EBS -X utf8 -m unittest discover -s tests
 python -IB -X utf8 tools/check_public.py --worktree

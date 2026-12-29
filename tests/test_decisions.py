@@ -55,12 +55,11 @@ class Decisions(unittest.TestCase):
         doc = self.en.read_text("utf8").replace("goal=client-health-only", "probe=client-to-sandbox")
         self.assertRaises(ValueError, kb.parse, doc)
 
-    def test_legacy_readable_but_needs_decision_before_review(self):
+    def test_decision_labels_are_optional(self):
         self.en.write_text(self.en.read_text("utf8").replace("**Trap**", "Observation"), "utf8")
         groups, errors = kb.read_pairs(self.root)
         kb.check(self.root, groups, errors)
-        with self.assertRaisesRegex(ValueError, "Trap"):
-            kb.check(self.root, groups, errors, review=True)
+        kb.check(self.root, groups, errors, review=True)
 
     def test_selected_review_still_validates_the_whole_library(self):
         config = self.root / "test.json"
@@ -68,7 +67,8 @@ class Decisions(unittest.TestCase):
             {"id": "test", "root": str(self.root), "visibility": "private"}]}), "utf8")
         for card in self.en.parent.glob("distinguish-probe-direction*.md"):
             legacy = card.with_name(card.name.replace(self.en.stem, "legacy"))
-            text = card.read_text("utf8").replace(self.en.stem, "legacy").replace("**Trap**", "Note")
+            text = "\n".join(line for line in card.read_text("utf8").replace(self.en.stem, "legacy").splitlines()
+                             if "record:synthetic" not in line)
             legacy.write_text(text, "utf8")
 
         def review(*args):

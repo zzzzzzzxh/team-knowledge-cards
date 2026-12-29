@@ -58,7 +58,7 @@ $topic = Join-Path $lab "knowledge/networking"
 $null = New-Item -ItemType Directory -Path $topic
 $en | Out-File -LiteralPath (Join-Path $topic "distinguish-probe-direction.md") -Encoding utf8 -NoClobber
 $zh | Out-File -LiteralPath (Join-Path $topic "distinguish-probe-direction.zh-CN.md") -Encoding utf8 -NoClobber
-python -IB -X utf8 tools/knowledge.py --config "$cfg" check --review --grounded --library onboarding-lab
+python -IB -X utf8 tools/knowledge.py --config "$cfg" check --review --library onboarding-lab
 ```
 
 ## 2. Reuse and test negative cases
@@ -88,7 +88,7 @@ foreach ($name in $names) { Move-Item -LiteralPath (Join-Path $topic $name) -Des
 $after = foreach ($name in $names) { (Get-FileHash -LiteralPath (Join-Path $migrated $name)).Hash }
 if (Compare-Object $before $after -SyncWindow 0) { throw "Card bytes changed" }
 foreach ($name in $names) { Test-Path -LiteralPath (Join-Path $topic $name) }
-python -IB -X utf8 tools/knowledge.py --config "$cfg" check --review --grounded --library onboarding-lab
+python -IB -X utf8 tools/knowledge.py --config "$cfg" check --review --library onboarding-lab
 python -IB -X utf8 tools/knowledge.py --config "$cfg" open distinguish-probe-direction --lang en --library onboarding-lab
 ```
 

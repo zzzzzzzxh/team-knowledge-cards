@@ -60,7 +60,7 @@ FIXTURES = {
     "tests/test_eval_reader.py": {"698b2f05b9e1d2da6278212d254b71bee6140fec8ca94024ca5d124b13bf6606"},
     "tests/test_knowledge.py": {
         "6b01e3dbcdda24d3c6dc195ca8206a489ecb023c246d61e0245c27eea0c54882",
-        "5f8af8dbf5d100fc680e6074e8b708244b0c57b7df857fa4dc6ed0b901cc1c76",
+        "a88d6b2d5c0d581b9c60b4c38f1af509254bb4f46f9f7c21ed45e9ddb5e12d9f",
     },
     "tests/test_preview.py": {"0c5b4b7d3057f56b4c52eb4c8d7f577ae573afaf5850856d87852a0f38caadd2"},
     "tests/test_rollout_visibility.py": {"d3df31ddf9aa4ec8721bb32cc08e0d575272ca3ac395dbacd8880d544bfb8b47"},

@@ -1,11 +1,10 @@
 """Read-only, per-library discovery, search and bilingual checks. Python 3.9+."""
 import argparse
 import hashlib
-from collections import Counter, defaultdict
+from collections import defaultdict
 from contextlib import closing
 from datetime import date
 import json
-from math import log
 import os
 from pathlib import Path
 import re
@@ -31,23 +30,13 @@ HEADINGS = {
     "en": ["When this applies", "What the evidence shows", "What to do next", "Limits and review"],
     "zh-CN": ["适用条件", "依据与判断", "下一步", "边界与复核"],
 }
-DECISIONS = {
-    "en": ("Trap", "Check", "If confirmed", "Otherwise", "Do not apply"),
-    "zh-CN": ("易错点", "首查", "成立时", "否则", "不适用"),
-}
-LABEL = re.compile(r"(?m)^\*\*(" + "|".join(DECISIONS["en"] + DECISIONS["zh-CN"]) + r")\*\*[ \t]+")
-STOP_WORDS = {
-    "a", "i", "the", "is", "of", "that", "in", "on", "to", "how", "what", "an", "are",
-    "can", "do", "and", "or", "for", "from", "with", "this", "it", "me", "please",
-}
+# Legacy decision labels are optional and should not become search terms.
+LABEL = re.compile(r"(?m)^\*\*(Trap|Check|If confirmed|Otherwise|Do not apply|易错点|首查|成立时|否则|不适用)\*\*[ \t]+")
+STOP_WORDS = set("a i the is of that in on to how what an are can do and or for from with this it me please".split())
 
 
 def card_slug(value):
     return CARD_SLUG.fullmatch(value) and not WINDOWS_DEVICE.fullmatch(value)
-
-
-def valid_topic(topic):
-    return all(card_slug(part) for part in topic.split("/"))
 
 
 def language(value):
@@ -100,47 +89,49 @@ def local_files(base):
 
 
 def parse(text):
-    # Flat YAML subset: plain id/domain and JSON arrays. Never execute YAML tags.
-    parts = text.split("\n---\n", 1)
-    if len(parts) != 2 or not text.startswith("---\n"):
+    """Read the flat card header. Lists have set semantics, including scope branches."""
+    header, separator, body = text.partition("\n---\n")
+    if not separator or not header.startswith("---\n"):
         raise ValueError("Missing card front matter")
     meta = {}
-    for line in parts[0].splitlines()[1:]:
+    for line in header.splitlines()[1:]:
         if not line.strip():
             continue
         key, sep, value = line.partition(":")
         value = value.strip()
-        if key not in ("id", "domain", "projects", "hardware", "tags", "requires", "excludes", "variants"):
-            raise ValueError("Unexpected metadata field")
         if not sep or key in meta or not value:
             raise ValueError("Invalid or duplicate metadata field")
-        if value.startswith("["):
-            try:
-                value = json.loads(value)
-            except ValueError as error:
-                raise ValueError("Use a JSON string array for list fields") from error
-            if key != "variants" and not all(isinstance(v, str) and v.strip() for v in value):
-                raise ValueError("Invalid metadata list")
-        meta[key] = value
-    for key in ("id", "domain"):
-        if not isinstance(meta.get(key), str) or not SLUG.fullmatch(meta[key]):
-            raise ValueError("Missing or invalid " + key)
-    for key in ("projects", "hardware", "tags", "requires", "excludes"):
-        if key in meta and not isinstance(meta[key], list):
-            raise ValueError(key + " must be an array")
-    if "variants" in meta:
-        variants = meta["variants"]
-        if not isinstance(variants, list) or not variants or not all(
-            isinstance(row, list) and row and all(isinstance(v, str) for v in row)
-            for row in variants
-        ):
-            raise ValueError("Expected nonempty alternative sets of scope facts")
+        if key in ("id", "domain"):
+            if not SLUG.fullmatch(value):
+                raise ValueError("Invalid " + key)
+            meta[key] = value
+        elif key in ("projects", "hardware", "tags", "requires", "excludes", "variants"):
+            items = json.loads(value)
+            if key == "variants":
+                if not isinstance(items, list) or not items:
+                    raise ValueError("Expected nonempty alternative sets of scope facts")
+                meta[key] = sorted({string_set(row) for row in items})
+                if not all(meta[key]):
+                    raise ValueError("Empty scope branch")
+                meta[key] = [list(row) for row in meta[key]]
+            else:
+                meta[key] = list(string_set(items))
+        else:
+            raise ValueError("Unexpected metadata field")
+    if not {"id", "domain"} <= meta.keys():
+        raise ValueError("Missing id or domain")
     excluded = [next(iter(facts([expr]).items())) for expr in meta.get("excludes", [])]
     for branch in meta.get("variants", [[]]):
         required = facts(meta.get("requires", []) + branch)
         if any(required.get(k) == v for k, v in excluded):
             raise ValueError("Conflicting scope conditions")
-    return meta, parts[1].strip()
+    return meta, body.strip()
+
+
+def string_set(items):
+    if not isinstance(items, list) or not all(isinstance(v, str) and v.strip() for v in items):
+        raise ValueError("Expected a JSON array of nonempty strings")
+    return tuple(sorted(set(items)))
 
 
 def facts(items):
@@ -176,43 +167,37 @@ def applicability(meta, observed):
 
 
 def read_pairs(root, visibility="public"):
-    groups = {}
-    homes = {}
-    failures = []
+    """Group by physical identity first so a missing or malformed half can be repaired."""
+    groups, failures, homes = {}, [], {}
     base = root / "knowledge"
     for path in local_files(base):
         rel = path.relative_to(root).as_posix()
         if SENSITIVE.search(rel) or PRIVATE_IP.search(rel):
             failures.append("Possible secret, private address or personal path in card location")
             continue
-        lang = "zh-CN" if rel.endswith(".zh-CN.md") else "en"
+        lang = "zh-CN" if path.name.endswith(".zh-CN.md") else "en"
+        key = path.name.removesuffix(".zh-CN.md" if lang == "zh-CN" else ".md")
+        if not SLUG.fullmatch(key) or path.parent == base or homes.setdefault(key, path.parent) != path.parent:
+            failures.append(f"{rel}: expected a unique card ID under one topic")
+            continue
+        content = path.read_text(encoding="utf-8-sig")
+        if SENSITIVE.search(content) or (visibility == "public" and PRIVATE_IP.search(content)):
+            failures.append(f"{rel}: possible secret, private address or personal path")
+            continue
         try:
-            content = path.read_text(encoding="utf-8-sig")
-            if SENSITIVE.search(content) or (visibility == "public" and PRIVATE_IP.search(content)):
-                raise ValueError("Possible secret, private address or personal path")
             meta, body = parse(content)
-            key = meta["id"]
-            expected = key + (".zh-CN.md" if lang == "zh-CN" else ".md")
-            if path.name != expected or path.parent == base:
-                raise ValueError("Place a card under a topic and use its id as the filename")
-            if homes.setdefault(key, path.parent) != path.parent:
-                raise ValueError("More than one home for this id")
-            title = body.splitlines()[0] if body else ""
-            if not title.startswith("# ") or not title[2:].strip():
-                raise ValueError("Missing card title")
-            groups.setdefault(key, {})[lang] = (rel, meta, title[2:], body)
-        except (ValueError, OSError) as exc:
-            failures.append(f"{rel}: {exc}")
-    for key, versions in groups.items():
-        if len(versions) != 2:
-            failures.append(f"{key}: missing translation")
-        elif versions["en"][1] != versions["zh-CN"][1]:
-            failures.append(f"{key}: different metadata")
+        except ValueError:
+            # Never expose a parse failure to readers. Retain the path and decision
+            # markers for dependency checks and an in-place preview of its repair.
+            meta, body = {}, content
+        if meta and meta["id"] != key:
+            failures.append(f"{rel}: filename and card ID disagree")
+        groups.setdefault(key, {})[lang] = (rel, meta, body.partition("\n")[0][2:], body)
     return groups, failures
 
 
 SOURCE = re.compile(r"\*\*(?:Source|来源)\*\*\s+`(\d{4}-\d{2}-\d{2})`\s+`([^`\s]+)`")
-LOCATOR = re.compile(r"(?:record:|[\w.-]+/[\w.-]+@[0-9a-f]{40}:)([\w./-]+)#L([1-9]\d*)(?:-L([1-9]\d*))?")
+LOCATOR = re.compile(r"(?:record:|[\w.-]+/[\w.-]+@[0-9a-f]{40}:)([\w./+-]+)#L([1-9]\d*)(?:-L([1-9]\d*))?")
 DECISION = re.compile(r"\*\*(?:Decision|判断键)\*\*\s+`([a-z0-9][\w.-]*)=([\w.-]+)`")
 
 
@@ -245,7 +230,7 @@ def code_span_ends(text):
     return ends
 
 
-def markup_lines(text, *, mask_inline=False):
+def markup_lines(text, *, mask_inline=False, mark_code=False):
     """Mask comments and code blocks without making their contents into source lines."""
     ends = code_span_ends(text)
     pieces = []
@@ -279,7 +264,11 @@ def markup_lines(text, *, mask_inline=False):
         else:
             continue
         pieces.append(text[cursor:start])
-        pieces.append(re.sub(r"[^\n]", " ", text[start:end]))
+        masked = re.sub(r"[^\n]", " ", text[start:end])
+        # An inline command or fenced snippet can itself be a valid next step.
+        if mark_code and not token["comment"]:
+            masked = "◊" + masked[1:]
+        pieces.append(masked)
         cursor = skip_until = end
     pieces.append(text[cursor:])
     return "".join(pieces).splitlines()
@@ -319,7 +308,7 @@ def provenance(body):
     section = False
     for line in markup_lines(body):
         if line.startswith("## "):
-            section = line[3:] in (HEADINGS["en"][1], HEADINGS["zh-CN"][1])
+            section = line[3:].strip() in (HEADINGS["en"][1], HEADINGS["zh-CN"][1])
         if line.startswith(("**Source**", "**来源**")):
             match = SOURCE.fullmatch(line)
             if not section or not match:
@@ -335,7 +324,7 @@ def provenance(body):
             if not section or not pair or claim:
                 raise ValueError("Expected one decision key in evidence")
             claim = pair.groups()
-    return evidence, claim
+    return sorted(evidence, key=lambda item: (item["date"], item["locator"])), claim
 
 
 def historical_view(groups, cutoff):
@@ -365,196 +354,184 @@ def context(groups, key, library, observed):
                 state="conflict" if conflicts else ("traceable" if sources else "untraced"))
 
 
+def card_links(root, path, lang, visible, targets, errors):
+    """Only visible, library-local links may connect a card to another pair."""
+    links = set()
+    if REFERENCE_DEFINITION.search(visible):
+        errors.append(f"{path}: reference definitions are unsupported; use inline Markdown card links")
+    if HTML_FRAGMENT_LINK.search(visible):
+        errors.append(f"{path}: use inline Markdown for card fragment links")
+    for ref in re.findall(r"\[[^\]]*\]\(([^)]*)\)", visible):
+        relative, _, fragment = ref.partition("#")
+        if not ref or ":" in ref or "\\" in ref or Path(relative).is_absolute():
+            raise ValueError("Invalid library link boundary")
+        origin = root / path
+        local = origin.parent / relative if relative else origin
+        target = local.resolve()
+        if root / "knowledge" not in target.parents or local.is_symlink():
+            raise ValueError("Invalid library link boundary")
+        if target not in targets or targets[target][1] != lang:
+            errors.append(f"{path}: invalid local card link")
+            continue
+        key, _, body = targets[target]
+        if fragment and not explicit_anchor(body, fragment):
+            errors.append(f"{path}: missing or unsupported local card fragment")
+        links.add((key, fragment))
+    return links
+
+
 def validate_pairs(root, groups, failures, review=False, card_id=None, grounded=False, *,
-                   isolate_fragments=False, as_of=None):
-    if card_id is not None and not review:
-        raise ValueError("--id requires --review")
-    if card_id is not None and card_id not in groups:
-        failures.append("Unknown card ID for review")
-    bodies = {root / path: body for pair in groups.values()
-              for path, _, _, body in pair.values()}
-    ids_by_path = {pair["en"][0]: key for key, pair in groups.items() if "en" in pair}
-    fragment_issues = defaultdict(list)
-    links_to = defaultdict(set)
-    decisions = {}
-    decision_peers = defaultdict(set)
-    for key, versions in groups.items():
-        signatures = set()
-        linked_fragments = set()
-        annotations = []
-        fragment_errors = fragment_issues[key] if isolate_fragments else failures
-        for lang, (path, _, _, text) in versions.items():
-            annotations.append(provenance(text))
-            if grounded and (card_id is None or key == card_id) and not annotations[-1][0]:
-                failures.append(f"{path}: missing dated source locator")
-            pieces = re.split(r"^## (.+)$", text, flags=re.M)
-            if pieces[1::2] != HEADINGS[lang] or not all(x.strip() for x in pieces[2::2]):
-                failures.append(f"{path}: missing, empty or out-of-order section")
-            elif review and (card_id is None or key == card_id):
-                for label, section in zip(DECISIONS[lang], (2, 6, 6, 6, 8)):
-                    if not re.search(r"^\*\*" + label + r"\*\*[ \t]+\S", pieces[section], re.M):
-                        failures.append(f"{path}: missing decision field {label}")
-                if not re.search(r"`[^`\n]+`", pieces[4]):
-                    failures.append(f"{path}: include a literal observable in the evidence")
-                if not re.search(r"\d{4}-\d\d-\d\d|date unknown|日期未知", pieces[4], re.I):
-                    failures.append(f"{path}: supply an observation date or mark it unknown")
-            tokens = re.findall(r"`([^`\n]+)`", text)
-            # Preserve signs, exponents and digits in names such as W4. Ignore list numbering.
-            prose = re.sub(r"(?m)^\d+\. ", "", text).replace("−", "-").casefold()
-            numbers = re.findall(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%?", prose)
-            links = []
-            origin = root / path
-            if REFERENCE_DEFINITION.search("\n".join(markup_lines(text, mask_inline=True))):
-                fragment_errors.append(f"{path}: reference definitions are unsupported; use inline Markdown card links")
-            if HTML_FRAGMENT_LINK.search(text):
-                failures.append(f"{path}: use inline Markdown for card fragment links")
-            for ref in re.findall(r"\[[^\]]*\]\(([^)]*)\)", text):
-                relative, separator, fragment = ref.partition("#")
-                if not ref or ":" in ref or "\\" in ref or relative.startswith("/") or Path(relative).is_absolute():
-                    failures.append(f"{path}: invalid local card link")
-                    continue
-                local = origin.parent / relative if relative else origin
-                target = local.resolve()
-                if (local.suffix != ".md" or (root / "knowledge") not in target.parents
-                        or (target not in bodies and not target.is_file()) or local.is_symlink()
-                        or target.name.endswith(".zh-CN.md") != (lang == "zh-CN")):
-                    failures.append(f"{path}: invalid local card link")
-                    continue
-                if separator:
-                    body = bodies[target] if target in bodies else target.read_text(encoding="utf-8-sig")
-                    if not explicit_anchor(body, fragment):
-                        fragment_errors.append(f"{path}: missing or unsupported local card fragment")
-                canonical = target.relative_to(root).as_posix()
-                if lang == "zh-CN":
-                    canonical = canonical.removesuffix(".zh-CN.md") + ".md"
-                links.append((canonical, fragment))
-                if canonical in ids_by_path:
-                    links_to[ids_by_path[canonical]].add(key)
-            signatures.add((tuple(sorted(tokens)), tuple(sorted(numbers)),
-                            tuple(sorted(target for target, _ in links))))
-            linked_fragments.add(tuple(sorted(links)))
-        if len(signatures) > 1:
-            failures.append(f"{key}: different code, numeric evidence or linked cards")
-        elif len(linked_fragments) > 1:
-            fragment_errors.append(f"{key}: different linked card fragments")
-        if annotations and annotations[0] != annotations[-1]:
-            failures.append(f"{key}: different sources or decision keys")
-        if annotations and annotations[0][1]:
-            decision = annotations[0][1][0]
-            decisions[key] = decision
-            decision_peers[decision].add(key)
+                   isolate_cards=False, as_of=None):
+    """Strict checks report every pair. Reads isolate local faults and their dependants."""
+    if card_id is not None and (not review or card_id not in groups):
+        raise ValueError("--id requires --review and an existing card ID")
     if failures:
         raise ValueError("\n".join(failures))
+    targets = {root / row[0]: (key, lang, row[3]) for key, pair in groups.items()
+               for lang, row in pair.items()}
+    issues, inbound, peers = {}, defaultdict(set), defaultdict(set)
+    eligible = set()
+    for key, pair in groups.items():
+        errors = []
+        signatures = []
+        dates = []
+        if pair.keys() != HEADINGS.keys():
+            errors.append(f"{key}: missing translation")
+        for lang, (path, meta, _, body) in pair.items():
+            if not meta:
+                errors.append(f"{path}: invalid card header or scope")
+            if not re.match(r"^# [ \t]*\S", body):
+                errors.append(f"{path}: missing card title")
+            visible = "\n".join(markup_lines(body, mask_inline=True, mark_code=True))
+            parts = re.split(r"^##[ \t]+(.+?)[ \t]*$", visible, flags=re.M)
+            if parts[1::2] != HEADINGS[lang] or not all(s.strip() for s in parts[2::2]):
+                errors.append(f"{path}: missing, empty or out-of-order section")
+            elif not any(line.strip(" ◊\t") and not line.startswith(("**Source**", "**来源**", "**Decision**", "**判断键**"))
+                         for line in parts[4].splitlines()):
+                errors.append(f"{path}: include an observation alongside its source")
+            try:
+                sources, claim = provenance(body)
+            except ValueError as exc:
+                errors.append(f"{path}: {exc}")
+                sources, claim = [], None
+            if grounded and card_id in (None, key) and not sources:
+                errors.append(f"{path}: missing dated source locator")
+            dates.extend(s["date"] for s in sources)
+            if claim:
+                peers[claim[0]].add(key)
+            elif errors:
+                # A different invalid field must not hide a parseable conflict.
+                for line in markup_lines(body):
+                    marker = DECISION.fullmatch(line)
+                    if marker:
+                        peers[marker[1]].add(key)
+            links = card_links(root, path, lang, visible, targets, errors)
+            for target, _ in links:
+                inbound[target].add(key)
+            signatures.append((meta, sources, claim, links))
+        if signatures[0] != signatures[-1]:
+            errors.append(f"{key}: different metadata, sources, decision keys or linked cards")
+        if errors:
+            issues[key] = errors
+        if as_of is None or (dates and max(dates) <= as_of):
+            eligible.add(key)
+    if issues and not isolate_cards:
+        raise ValueError("\n".join(msg for errors in issues.values() for msg in errors))
 
-    fragment_issues = {key: errors for key, errors in fragment_issues.items() if errors}
-    # Limit propagation to pairs visible at the cutoff. Structural validation
-    # above still covers the whole library, including later cards.
-    eligible = historical_view(groups, as_of).keys()
-    withheld = set(fragment_issues) & eligible
+    # A broken peer could conceal a conflicting decision. Only propagate within the cutoff.
+    for siblings in peers.values():
+        for key in siblings:
+            inbound[key].update(siblings)
+    withheld = set(issues) & eligible
     pending = list(withheld)
     while pending:
-        key = pending.pop()
-        # Do not present an unresolved inbound link or suppress a potential conflict.
-        peers = decision_peers.pop(decisions.get(key), set())
-        affected = ((links_to[key] | peers) & eligible) - withheld
+        affected = (inbound[pending.pop()] & eligible) - withheld
         withheld.update(affected)
         pending.extend(affected)
-    return fragment_issues, withheld
+    return issues, withheld
 
 
 def check(root, groups, failures, review=False, card_id=None, grounded=False):
-    if review:
-        for key, pair in groups.items():
-            if card_id is None or key == card_id:
-                path = next(iter(pair.values()))[0]
-                if not valid_topic(path.split("/", 1)[1].rsplit("/", 1)[0]):
-                    failures.append(f"{path}: migrate the pair to a lowercase hyphenated topic")
     validate_pairs(root, groups, failures, review, card_id, grounded or review)
     print(f"{len(groups)} bilingual cards checked. Review factual and translation accuracy manually.")
-    if card_id is not None:
-        print("Decision fields and dated source locators checked for the selected card only.")
 
 
 def preview(root, visibility, topic, text, *, library="public", expect=None):
-    """Validate a proposed bilingual pair in memory, before any approved save."""
-    if not valid_topic(topic):
+    """Validate an in-memory replacement, including repairs to incomplete pairs."""
+    parts = topic.split("/")
+    if not all(re.fullmatch(r"[\w-]+", p) and not WINDOWS_DEVICE.fullmatch(p) for p in parts):
         raise ValueError("Choose a lowercase hyphenated relative topic under knowledge/")
     dest = root / "knowledge"
-    for part in ["", *topic.split("/")]:
+    for part in parts:
         dest = dest / part
         if dest.resolve() != dest or dest.is_symlink() or (dest.exists() and not dest.is_dir()):
             raise ValueError("Expected a local topic without links")
     if SENSITIVE.search(text) or (visibility == "public" and PRIVATE_IP.search(text)):
         raise ValueError("Redact private details before review")
-    fence = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})(?:markdown|md)?[ \t]*\n(.*?)^[ \t]*\1[ \t]*$")
-    blocks = fence.findall(text.replace("\r\n", "\n"))
+    fence = r"(?ms)^[ \t]*(`{3,}|~{3,})(?:markdown|md)?[ \t]*\n(.*?)^[ \t]*\1[ \t]*$"
+    blocks = re.findall(fence, text.replace("\r\n", "\n"))
     if len(blocks) != 2:
-        raise ValueError("Use two separate Markdown fences, one English and one Chinese, for a single ID.")
+        raise ValueError("Use two separate Markdown fences, one per language")
     group, drafts = {}, {}
     for _, content in blocks:
         meta, body = parse(content.strip())
-        title = body.split("\n", 1)[0]
-        if not title.startswith("# ") or not title[2:].strip():
-            raise ValueError("Each draft needs a title")
-        lang = "zh-CN" if "\n## 适用条件\n" in body else "en"
         key = meta["id"]
-        if lang in group:
-            raise ValueError("Provide one draft per language. Check the section headings.")
+        headers = [line[3:].strip() for line in markup_lines(body) if line.startswith("## ")]
+        lang = "zh-CN" if HEADINGS["zh-CN"][0] in headers else "en"
         name = key + (".zh-CN.md" if lang == "zh-CN" else ".md")
-        path = dest / name
-        if (path.is_symlink() or path.resolve() != path
-                or (path.exists() and (not path.is_file() or path.stat().st_nlink > 1))):
-            raise ValueError("Refusing a linked or non-file draft destination")
         drafts[lang] = content.strip()
-        group[lang] = (f"knowledge/{topic}/{name}", meta, title[2:], body)
-    if group["en"][1] != group["zh-CN"][1]:
-        raise ValueError("The two front matter blocks must match, including tags")
-    existing, withheld = validated_library(root, visibility, isolate_fragments=True)
-    if key in existing and existing[key]["en"][0] != group["en"][0]:
+        group[lang] = (f"knowledge/{topic}/{name}", meta, body.partition("\n")[0][2:], body)
+    if group.keys() != HEADINGS.keys() or group["en"][1] != group["zh-CN"][1]:
+        raise ValueError("Provide a bilingual pair with matching metadata")
+
+    existing, withheld = validated_library(root, visibility, isolate_cards=True)
+    previous = existing.get(key, {})
+    if any(group[lang][0] != row[0] for lang, row in previous.items()):
         raise ValueError("This card ID already belongs to another topic")
-    previous_meta = existing[key]["en"][1] if key in existing else {}
+    if not previous and not all(map(card_slug, parts)):
+        raise ValueError("Choose a lowercase hyphenated relative topic under knowledge/")
     for name in ("id", "domain"):
-        if not card_slug(meta[name]) and previous_meta.get(name) != meta[name]:
+        if not card_slug(meta[name]) and not any(r[1].get(name) == meta[name] for r in previous.values()):
             raise ValueError(f"Use a lowercase hyphenated {name} without reserved device names")
     issues, pending = validate_pairs(root, {**existing, key: group}, [], review=True,
-                                     card_id=key, grounded=True, isolate_fragments=True)
+                                     card_id=key, grounded=True, isolate_cards=True)
     if key in issues:
         raise ValueError("\n".join(issues[key]))
     if key in pending or pending - withheld:
-        raise ValueError("Draft leaves this pair or a newly affected pair withheld. "
-                         "Repair linked fragments and decision peers together in a reviewed copy.")
-    report_withheld(withheld)
-    # A second read-only preview can detect changes while the developer was reviewing.
-    # This comparison grants no write authority and does not lock files.
+        raise ValueError("Draft leaves this pair or a newly affected pair withheld. Review its dependencies.")
+
+    # Missing and present translations are distinct review states. No write or lock.
     state = [library, visibility, root.as_posix(), topic, key]
     for lang in HEADINGS:
         target = root / group[lang][0]
-        if target.exists() != (key in existing):
-            raise ValueError("Unexpected destination. Check file ownership and library contents.")
-        digest = hashlib.sha256(target.read_bytes()).hexdigest() if key in existing else None
+        if (target.resolve() != target or target.is_symlink() or target.exists() != (lang in previous)
+                or (target.exists() and (not target.is_file() or target.stat().st_nlink > 1))):
+            raise ValueError("Unexpected destination. Check ownership and library contents.")
+        digest = hashlib.sha256(target.read_bytes()).hexdigest() if lang in previous else None
         state.extend([digest, drafts[lang]])
     review = hashlib.sha256(json.dumps(state, ensure_ascii=False).encode()).hexdigest()
     if expect is not None and expect != review:
-        raise ValueError("Review changed. Recheck the library, existing pair and drafts before requesting approval.")
-    action = "create"
-    if key in existing:
-        action = "unchanged" if existing[key] == group else "revise"
-        previous = existing[key]["en"][1]
-        if any(previous.get(k) != meta.get(k) for k in ("requires", "excludes", "variants")):
-            print("Scope changed. Review preserved and new branches, missing conditions and counterexamples.")
-    for other, pair in existing.items():
-        if other != key and other not in withheld and all(
-            pair[lang][3] == group[lang][3] for lang in HEADINGS
-        ):
-            print(f"Possible duplicate: {other}. Check scope and source before creating another card.")
+        raise ValueError("Review changed. Recheck the existing pair and drafts before approval.")
+    if any(row[1].get(k) != meta.get(k) for row in previous.values() for k in ("requires", "excludes", "variants")):
+        print("Scope changed. Review conditions and counterexamples.")
+    # No prose value is an admission gate. Report discrepancies without echoing draft data.
+    values = [set(re.findall(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%?", row[3], re.I))
+              for row in group.values()]
+    if values[0] != values[1]:
+        print("Review numeric differences in context, including signs, units and parameter bindings.")
+    action = "unchanged" if previous == group else "revise" if previous else "create"
+    report_withheld(pending)
     print(f"action={action} review={review}")
-    print("Checked 1 bilingual draft. No files written. Review the evidence before saving.")
+    print("Checked 1 bilingual draft. No files written. Verify meaning, values, units and evidence before saving.")
 
 
-def validated_library(root, visibility, *, isolate_fragments, as_of=None):
+def validated_library(root, visibility, *, isolate_cards, as_of=None):
     try:
         groups, issues = read_pairs(root, visibility)
-        _, withheld = validate_pairs(root, groups, issues, isolate_fragments=isolate_fragments, as_of=as_of)
+        problems, withheld = validate_pairs(root, groups, issues, isolate_cards=isolate_cards, as_of=as_of)
+        if as_of:
+            # Never feed incomplete future pairs to historical_view or reveal them in diagnostics.
+            groups = {k: v for k, v in groups.items() if k not in problems or k in withheld}
     except (ValueError, OSError, RuntimeError):
         raise ValueError("invalid-library: check bilingual pairs before lookup") from None
     return groups, withheld
@@ -562,17 +539,20 @@ def validated_library(root, visibility, *, isolate_fragments, as_of=None):
 
 def report_withheld(withheld):
     if withheld:
-        print(f"fragment-quarantine: {len(withheld)} bilingual pair(s) withheld. "
+        print(f"card-quarantine: {len(withheld)} bilingual pair(s) withheld. "
               "Run check on the selected library for diagnostics.", file=sys.stderr)
 
 
-def lookup_groups(root, visibility, *, isolate_fragments=False, as_of=None):
+def lookup_groups(root, visibility, *, isolate_cards=False, as_of=None):
     """Validate both translations before emitting even a title or excerpt."""
     if as_of is not None:
         as_of = date.fromisoformat(as_of).isoformat()
-    groups, withheld = validated_library(root, visibility, isolate_fragments=isolate_fragments, as_of=as_of)
+    groups, withheld = validated_library(root, visibility, isolate_cards=isolate_cards, as_of=as_of)
     report_withheld(withheld)
-    return {key: pair for key, pair in historical_view(groups, as_of).items() if key not in withheld}
+    usable = historical_view({k: v for k, v in groups.items() if k not in withheld}, as_of)
+    if withheld and not usable:
+        raise ValueError("invalid-library: no usable cards. Run check for diagnostics.")
+    return usable
 
 
 def terms(text):
@@ -589,18 +569,19 @@ def terms(text):
     return result
 
 
+def prose(body):
+    """Cited filenames and decision keys do not describe the task."""
+    return (LABEL.sub("", line) for line in body.splitlines()
+            if not line.startswith("#") and not SOURCE.fullmatch(line) and not DECISION.fullmatch(line))
+
+
 def fields(versions):
-    """Only discovery metadata and card-specific text. Conditions are filters."""
     meta = versions["en"][1]
-    labels = [meta["id"], meta["domain"], *(v[2] for v in versions.values())]
-    for name in ("tags", "projects", "hardware"):
-        labels.extend(meta.get(name, []))
-    # An observation may cite a neighboring component. File names in a citation
-    # do not describe the decision.
-    text = "\n".join(line for v in versions.values() for line in v[3].splitlines()
-                     if not line.startswith("#") and not SOURCE.fullmatch(line)
-                     and not DECISION.fullmatch(line))
-    return "\n".join(labels), LABEL.sub("", text)
+    return {
+        "labels": "\n".join([meta["id"], *meta.get("tags", []), *(v[2] for v in versions.values())]),
+        "context": "\n".join([meta["domain"], *meta.get("projects", []), *meta.get("hardware", [])]),
+        "body": "\n".join(line for v in versions.values() for line in prose(v[3])),
+    }
 
 
 def full_text(rows, query):
@@ -629,42 +610,36 @@ def rank(groups, axes, observed, exact="", *, broad=False):
                          else "Provide a meaningful query")
     pattern = re.compile(r"(?<![a-z0-9_+#-])" + re.escape(exact) + r"(?![a-z0-9_+#-])")
     query = set.union(*axes)
-    rows, matches, df = [], [], Counter()
+    eligible = {}
     for key, versions in groups.items():
         scope = applicability(versions["en"][1], observed or {})
-        if scope == "exclude":
-            continue
-        labels, body = fields(versions)
-        if broad:
-            rows.append((key, labels, body))
-        primary = query & terms(labels)
-        found = primary | (query & terms(body))
-        literal = key == exact or bool(exact and exact not in STOP_WORDS
-                                      and pattern.search((labels + "\n" + body).casefold()))
-        df.update(found)
-        matches.append((key, scope, primary, found, literal))
-
+        if scope != "exclude":
+            eligible[key] = scope, fields(versions)
+    rows = ((k, t["labels"], t["context"] + "\n" + t["body"]) for k, (_, t) in eligible.items())
     fts = full_text(rows, query) if broad else {}
     ranked = []
-    for key, scope, primary, found, literal in matches:
-        # A single body term is too weak for an automatic full-card handoff.
-        if not (key == exact or primary or len(found) > 1 or (len(axes) > 1 and literal)
-                or (broad and (found or key in fts))):
+    for key, (scope, text) in eligible.items():
+        matched = {name: query & terms(value) for name, value in text.items()}
+        found = set.union(*matched.values())
+        literal = key == exact or bool(exact and exact not in STOP_WORDS
+                                      and pattern.search("\n".join(text.values()).casefold()))
+        if not (found or literal or key in fts):
             continue
-        hits = [axis & found for axis in axes]
-        # Scope can break a tie, but a lone word in prose cannot admit a card.
-        important = set(primary)
+        # A project can split into several words, even when it is the only hit.
+        specific = found - matched["context"]
+        if not broad and len(axes) == 1 and key != exact and not (
+                specific & matched["labels"] or len(specific) > 1):
+            continue
+        important = matched["labels"].copy()
         for _, _, _, body in groups[key].values():
-            sections = re.split(r"^## .+$", body, flags=re.M)
+            sections = re.split(r"^## .+$", body, maxsplit=2, flags=re.M)
             if len(sections) > 1:
                 important.update(terms(LABEL.sub("", sections[1])))
-        # Count distinct hits; downweight terms shared by many eligible cards.
-        score = sum((1 + log((1 + len(matches)) / (1 + df[t]))) *
-                    (2 if t in important else 1) for t in sorted(found))
-        # An explicit card ID wins. Otherwise prefer both axes, then the operation alone.
-        order = (key != exact, not all(hits), not hits[-1], not literal,
-                 -score, scope != "match", fts.get(key, 0), key)
-        ranked.append((order, key, scope, literal, hits))
+        hits = [axis & found for axis in axes]
+        # Prefer an exact ID, both axes, then the requested operation.
+        order = (key != exact, not all(hits), not hits[-1], not specific, not literal,
+                 -len(specific), -len(important & specific), scope != "match", fts.get(key, 0), key)
+        ranked.append((order, key, scope, literal, hits, matched))
     return sorted(ranked)
 
 
@@ -673,16 +648,18 @@ def search(groups, query, lang, limit, observed=None, *, library="public"):
         raise ValueError("Provide a positive limit")
     axis = terms(query)
     ranked = rank(groups, [axis], observed, query, broad=True)
-    for _, key, scope, _, _ in ranked[:limit]:
+    for _, key, scope, literal, _, matched in ranked[:limit]:
         path, _, title, body = groups[key][lang]
-        excerpt = next((s for s in body.splitlines() if not s.startswith("#")
-                        and not SOURCE.fullmatch(s) and not DECISION.fullmatch(s)
-                        and axis & terms(LABEL.sub("", s))), "")
+        excerpt = next((s for s in prose(body) if axis & terms(s)), "")
         info = context(groups, key, library, observed)
+        info["matched_on"] = {k: sorted(v) for k, v in matched.items() if v} or (
+            {"id": [key]} if literal else {"stem": True})
         print(f"{path}\nid={key}\nlibrary={library}\n[{scope}] {title}\n{excerpt[:220]}")
         print(json.dumps(info, ensure_ascii=False), "\n")
     if not ranked:
         print("No matching cards. Try a synonym or a shorter query.", file=sys.stderr)
+    elif len(ranked) > limit:
+        print(f"Showing {limit} of {len(ranked)} candidates. Increase --limit for more.", file=sys.stderr)
 
 
 def brief(groups, query, lang, limit, observed=None, *, library="public"):
@@ -690,7 +667,7 @@ def brief(groups, query, lang, limit, observed=None, *, library="public"):
     if not 1 <= limit <= 3:
         raise ValueError("Choose 1 to 3 cards")
     records = []
-    for _, key, scope, _, _ in rank(groups, [terms(query)], observed, query)[:limit]:
+    for _, key, scope, *_ in rank(groups, [terms(query)], observed, query)[:limit]:
         path, meta, _, body = groups[key][lang]
         conditions = {k: meta[k] for k in ("requires", "excludes", "variants") if meta.get(k)}
         records.append({"library": library, "id": key, "source": path, **context(groups, key, library, observed),
@@ -728,7 +705,7 @@ def candidates(groups, component, intent, exact, lang, observed):
     """Combine bilingual component and operation matches, even when a literal misses."""
     axes = [terms(component), terms(intent)]
     results = []
-    for _, key, scope, literal, hits in rank(groups, axes, observed, exact)[:5]:
+    for _, key, scope, literal, hits, _ in rank(groups, axes, observed, exact)[:5]:
         results.append(dict(id=key, title=groups[key][lang][2], scope=scope, exact=literal,
                             component=sorted(hits[0])[:6], intent=sorted(hits[1])[:6]))
     return results
@@ -736,11 +713,7 @@ def candidates(groups, component, intent, exact, lang, observed):
 
 def checked_citation(groups, key, library, observed, day, locator):
     """Check identity, eligibility and one exact source pair, never semantic entailment."""
-    if key not in groups:
-        raise ValueError("Citation unavailable in selected library or time window")
-    scope = applicability(groups[key]["en"][1], observed)
-    if scope == "exclude":
-        raise ValueError("Citation excluded by current facts")
+    scope = selected_scope(groups, key, observed)
     info = context(groups, key, library, observed)
     source = {"date": day, "locator": locator}
     if source not in info.pop("evidence"):
@@ -748,14 +721,18 @@ def checked_citation(groups, key, library, observed, day, locator):
     return dict(**info, scope=scope, **source, claim_review="required")
 
 
-def open_card(groups, key, lang, observed, library=None):
-    """Open only an already validated card from the selected library."""
+def selected_scope(groups, key, observed):
     if key not in groups:
-        raise ValueError("Use the id from search without a directory or filename suffix")
-    path, meta, _, body = groups[key][lang]
-    scope = applicability(meta, observed)
+        raise ValueError("Card unavailable in selected library or time window")
+    scope = applicability(groups[key]["en"][1], observed)
     if scope == "exclude":
         raise ValueError("excluded: current facts rule out this card")
+    return scope
+
+
+def open_card(groups, key, lang, observed, library=None):
+    scope = selected_scope(groups, key, observed)
+    path, meta, _, body = groups[key][lang]
     header = {"path": path, "scope": scope, "metadata": meta,
               **context(groups, key, library or "mounted", observed)}
     if library is not None:
@@ -768,7 +745,7 @@ def open_card(groups, key, lang, observed, library=None):
 
 def mounted(args):
     root = mounted_root()
-    groups = lookup_groups(root, "private", isolate_fragments=True, as_of=args.as_of)
+    groups = lookup_groups(root, "private", isolate_cards=True, as_of=args.as_of)
     observed = facts(args.fact)
     if args.open is not None:
         if args.component or args.intent or args.exact:
@@ -781,54 +758,58 @@ def mounted(args):
     print("END_TEAM_LOOKUP")
 
 
-def main():
+def arguments():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--config", type=Path)
     actions = cli.add_subparsers(dest="action", required=True)
-    actions.add_parser("libraries")
-    proposal = actions.add_parser(
-        "preview", help="Check a pair from UTF-8 Markdown on stdin without saving",
-        description="Send one bilingual pair on stdin. Wrap each complete document, including its --- "
-                    "metadata, in a separate ```markdown fence. Repeat this command for each additional ID.",
-    )
-    proposal.add_argument("--library", required=True)
-    proposal.add_argument("--topic", required=True, help="Topic path relative to knowledge/")
-    proposal.add_argument("--expect", help="Require the review value from a previous preview of the same pair")
-    lookup = actions.add_parser("mounted", help="Search a launcher-approved read-only library or open one ID")
-    lookup.add_argument("--component", default="")
-    lookup.add_argument("--intent", default="")
-    lookup.add_argument("--exact", default="")
-    lookup.add_argument("--lang", type=language, choices=HEADINGS, default="en", help="zh also selects zh-CN")
-    lookup.add_argument("--fact", action="append", default=[])
-    lookup.add_argument("--open")
-    lookup.add_argument("--as-of", help="Exclude undated or later evidence (YYYY-MM-DD)")
-    for action in ("check", "search", "rules", "brief", "open", "cite"):
-        p = actions.add_parser(action)
-        p.add_argument("--library", default="public", required=action in ("open", "cite"))
-        if action != "check":
+    actions.add_parser("libraries", help="List registered libraries")
+    commands = {
+        "search": "Find candidate cards", "open": "Read a card by ID",
+        "preview": "Check two fenced Markdown drafts from stdin, without saving",
+        "check": "Validate the library", "brief": "Read full high-confidence matches",
+        "cite": "Verify a citation", "mounted": "Read a launcher-approved library",
+        "rules": "Legacy domain guide listing",
+    }
+    for action, description in commands.items():
+        p = actions.add_parser(action, help=description, description=description)
+        if action != "mounted":
+            p.add_argument("--library", default="public", required=action in ("open", "cite", "preview"))
+        if action not in ("preview", "check"):
             p.add_argument("--lang", type=language, choices=HEADINGS, default="en", help="zh also selects zh-CN")
+        if action in ("search", "brief", "open", "cite", "mounted"):
+            p.add_argument("--fact", action="append", default=[], help="Repeat for proven key=value facts.")
+            p.add_argument("--as-of", help="Exclude undated or later evidence (YYYY-MM-DD)")
         if action in ("search", "brief"):
             p.add_argument("query", nargs="+")
             p.add_argument("--limit", type=int, default=2 if action == "brief" else 5)
-        if action in ("open", "cite"):
+        elif action in ("open", "cite"):
             p.add_argument("card_id")
-        if action == "cite":
-            p.add_argument("--date", required=True, help="Observation date, not the retrieval date")
-            p.add_argument("--locator", required=True, help="Exact locator paired with this date")
-        if action in ("search", "brief", "open", "cite"):
-            p.add_argument("--fact", action="append", default=[], help="Repeat for proven key=value facts of one target.")
-            p.add_argument("--as-of", help="Exclude undated or later evidence (YYYY-MM-DD)")
-        if action == "check":
-            p.add_argument("--grounded", action="store_true", help="Require dated source locators (structure only)")
-            p.add_argument("--review", action="store_true", help="Require decision fields, dated source locators and canonical topics.")
-            p.add_argument("--id", help="Limit --review to one card. All pairs still receive structural checks.")
-        if action == "rules":
+            if action == "cite":
+                p.add_argument("--date", required=True, help="Observation date")
+                p.add_argument("--locator", required=True, help="Exact locator paired with this date")
+        elif action == "preview":
+            p.add_argument("--topic", required=True, help="Topic path relative to knowledge/")
+            p.add_argument("--expect", help="Review value from a previous preview of this pair")
+        elif action == "check":
+            p.add_argument("--grounded", action="store_true", help="Require dated sources (structure only)")
+            p.add_argument("--review", action="store_true", help="Review structure and require dated sources")
+            p.add_argument("--id", help="Limit --review to one ID. Structural checks always cover all pairs.")
+        elif action == "mounted":
+            for option in ("--component", "--intent", "--exact"):
+                p.add_argument(option, default="")
+            p.add_argument("--open")
+        elif action == "rules":
             p.add_argument("mode", choices=["use", "distill"])
-    args = cli.parse_args()
-    if args.action == "mounted":
+    return cli.parse_args()
+
+
+def main():
+    args = arguments()
+    action = args.action
+    if action == "mounted":
         return mounted(args)
     libs = libraries(args.config.expanduser() if args.config else Path.home()/".team-knowledge"/"config.json")
-    if args.action == "libraries":
+    if action == "libraries":
         for key, (_, scope) in libs.items():
             print(key, scope)
         return
@@ -837,34 +818,30 @@ def main():
     root, scope = libs[args.library]
     if not root.is_dir():
         raise ValueError("Selected library is unavailable")
-    if args.action == "preview":
+    if action == "preview":
         return preview(root, scope, args.topic, sys.stdin.buffer.read().decode("utf-8-sig"),
                        library=args.library, expect=args.expect)
-    if args.action == "rules":
-        for file in local_files(root/"domains"):
+    if action == "check":
+        return check(root, *read_pairs(root, scope), args.review, args.id, args.grounded)
+    if action == "rules":
+        print("Deprecated: consult authorized domain guides directly.", file=sys.stderr)
+        for file in local_files(root / "domains"):
             if file.name == args.mode + (".md" if args.lang == "en" else ".zh-CN.md"):
                 print(file.relative_to(root).as_posix(), " ".join(file.read_text("utf-8-sig").splitlines()[:3]))
         return
-    if args.action == "check":
-        groups, failures = read_pairs(root, scope)
-        check(root, groups, failures, args.review, args.id, args.grounded)
-    else:
-        groups = lookup_groups(root, scope, isolate_fragments=True, as_of=args.as_of)
-        observed = facts(args.fact)
-        if args.action == "cite":
-            print(json.dumps(checked_citation(groups, args.card_id, args.library, observed,
-                                              args.date, args.locator), ensure_ascii=False))
-            return
-        if args.action == "open":
-            return open_card(groups, args.card_id, args.lang, observed, args.library)
-        query = " ".join(args.query)
-        if args.action == "brief":
-            records = brief(groups, query, args.lang, args.limit, observed, library=args.library)
-            prompt = brief_prompt(records, args.lang)
-            if prompt:
-                print(prompt)
-            return
-        search(groups, query, args.lang, args.limit, observed, library=args.library)
+    groups = lookup_groups(root, scope, isolate_cards=True, as_of=args.as_of)
+    observed = facts(args.fact)
+    if action == "cite":
+        record = checked_citation(groups, args.card_id, args.library, observed, args.date, args.locator)
+        return print(json.dumps(record, ensure_ascii=False))
+    if action == "open":
+        return open_card(groups, args.card_id, args.lang, observed, args.library)
+    query = " ".join(args.query)
+    if action == "search":
+        return search(groups, query, args.lang, args.limit, observed, library=args.library)
+    records = brief(groups, query, args.lang, args.limit, observed, library=args.library)
+    if records:
+        print(brief_prompt(records, args.lang))
 
 
 if __name__ == "__main__":

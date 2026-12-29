@@ -16,8 +16,10 @@ python -IB -X utf8 demo.py
 
 ## 先核对，再采用
 
+用 `search` 比较候选，选好 ID 后用 `open` 读整卡。需要更多结果时调大 `--limit`。目标明确时可用快捷命令 `brief`，默认最多返回两张整卡。没有输出时可改用 `search` 查看较弱的匹配。只传入已核实的事实。
+
 ```sh
-python -IB -X utf8 tools/knowledge.py brief "executable_paths Python" --lang zh --library public --fact configuration=executable_paths
+python -IB -X utf8 tools/knowledge.py search "executable_paths Python" --lang zh --library public --fact configuration=executable_paths
 python -IB -X utf8 tools/knowledge.py open avoid-overriding-task-python --lang zh --library public --fact configuration=executable_paths
 ```
 
@@ -29,18 +31,19 @@ python -IB -X utf8 tools/knowledge.py open avoid-overriding-task-python --lang z
 
 ## 从草稿到复用
 
-1. 在已解决问题的对话中发送[沉淀提示](../README.zh-CN.md)，也可以只用[练习材料](../examples/observations.md)。内部材料保留在获准的知识库。
-2. 对照已有卡片查重，逐条核实判断、日期、来源行、失效条件和双语内容。在目标库对双语稿运行 `preview`。缺少来源或尚未核实的草稿暂缓。确认具体改动与保存位置后再写入，共享前单独评审。
-3. 保存后用 `python -IB -X utf8 tools/knowledge.py check --review --grounded --library public` 检查结构。把库名改为实际目标。严格检查要求双语均有带日期的来源定位。评审人还须查阅引用原件，核实结论和翻译。
-4. 在新项目里再次提问，确认实际打开了哪张卡、引用了什么证据、核实了当前环境的哪个条件。
+1. 用[对话或已有 Skill 的提炼提示](../README.zh-CN.md)，也可以只用[练习材料](../examples/observations.md)。内部材料保留在获准的知识库。
+2. 让 Agent 对照已有判断查重。选定值得保留的内容后，对照实际观察、日期、来源行和例外条件复核双语草稿。缺证项暂缓。
+3. 通过标准输入把两份完整草稿交给 `preview` 预检。确认具体内容和目标位置后，带上 `--expect REVIEW_VALUE` 重跑再保存。[离线练习](onboarding.zh-CN.md)中有完整命令。
+4. 保存后执行 `python -IB -X utf8 tools/knowledge.py check --review --library public`，把库名改为实际目标。严格检查已包含带日期的来源检查。共享前，领域评审者还要核实结论和翻译。
+5. 在新任务中确认实际打开了哪张卡、引用了什么证据、核实了当前环境的哪个条件。
 
-## 修复旧卡片链接
+## 修复知识卡
 
-检索时若在标准错误看到 `fragment-quarantine`，表示有行内链接片段缺失、不受支持或双语不一致。工具暂不返回相关双语卡，也暂不返回引用这些卡或与其共用判断键的卡，包含间接关联。无关且通过校验的卡仍可查阅。目标文件缺失、越界路径、链接指错语言版本及其他结构错误仍会阻止检索。
+看到 `card-quarantine` 时，工具已暂停返回损坏的卡及受影响的关联卡，包括直接或间接引用这些卡、与其共用判断键的卡。无关且通过校验的卡仍可查阅。库中只有损坏项或无法确认访问边界时，检索会报错。
 
-在获准使用的选定知识库副本工作。先执行 `python -IB -X utf8 tools/knowledge.py check --library public` 列出报错路径，将 `public` 替换为实际登记的库名。保留两版卡的 ID 和来源日期，将双语链接一起改成必要的整卡链接或一致的显式片段。链接到章节时，在两个目标译本中分别添加唯一、相同且单独成行的 `<a id="stable-point"></a>`，前后留空行，再链接到 `#stable-point`。人工核实目标章节和引用原文。
-
-用 `preview --library public --topic TOPIC` 提交两份完整草稿。人工审阅双语差异，保存获批改动前加 `--expect REVIEW_VALUE` 重跑。若需要同时改多对卡，在副本内审阅组合差异、通过全库检查后，成组应用获批的文件。逐对运行 `check --review --id CARD_ID --library public`，再运行 `check --library public` 验证全库，最后用 `open CARD_ID --library public` 分别打开中英文核对。将差异和检查输出纳入复核记录。工具验证仓库链接写法，实际渲染需在目标客户端验证。
+1. 在获准的库中运行 `python -IB -X utf8 tools/knowledge.py check --library public`，替换为实际库名，查看受影响的文件。
+2. 补齐缺失的译文或修复断链，沿用原 ID 和主题目录预检完整双语稿。原有观测日期仍对应原证据。优先使用整卡链接。旧卡引用章节时，对照[模板](../skills/knowledge-distill/templates/CARD.zh-CN.md)核实两个译本中相同的显式锚点。
+3. 按前述流程复核并保存。若需同时改多对卡，在副本内审阅组合差异、通过全库检查后，再成组应用获批改动。对全库执行 `check --review`，并用 `open` 分别读取修复卡的中英文版本。
 
 ## 更新与回滚
 

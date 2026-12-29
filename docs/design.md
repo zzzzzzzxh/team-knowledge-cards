@@ -9,7 +9,7 @@ A developer in a different project should be able to choose a useful check and e
 
 ```mermaid
 flowchart TD
-    A["Approved task evidence"] --> B["knowledge-distill"]
+    A["Approved conversation, skill, documentation or run record"] --> B["knowledge-distill"]
     B --> C["Bilingual draft and sources"]
     C --> D{"Developer approves this pair?"}
     D -->|Yes| E["Selected knowledge library"]
@@ -28,7 +28,7 @@ The developer chooses the library and controls writes. Clients determine which f
 
 | Component | Responsibility |
 |---|---|
-| [knowledge-distill](../skills/knowledge-distill/SKILL.md) | Reconstruct a decision and propose a new pair or a revision. |
+| [knowledge-distill](../skills/knowledge-distill/SKILL.md) | Identify decisions, compare existing coverage and verify the evidence and meaning of both drafts. |
 | [knowledge-use](../skills/knowledge-use/SKILL.md) | Retrieve relevant decisions and check them against the task. |
 | [knowledge/](../knowledge/) | Store paired Markdown examples with stable IDs and inline source references. |
 | [domains/](../domains/) | Supply optional checks specific to the problem area. |
@@ -49,8 +49,9 @@ Keep the smallest evidence that distinguishes the alternatives. Report a missing
 
 - Use `knowledge/<topic>/<id>.md` and `<id>.zh-CN.md` for one logical card.
 - Keep the ID unique within its library. Refer to the card as `library/id` across projects.
-- Match metadata, selectors, inline literals, numbers and source records in both translations.
-- Describe applicability, evidence, the next check, alternative actions and review triggers.
+- Match metadata, selectors and source records. Tags and conditions can appear in a different order.
+- Use the four template sections. Prompts such as **Trap** and **Check** are optional. Explain what was observed, what to check next, when to act and when to revisit the decision.
+- Compare parameter values, units, thresholds and exceptions in context. The two texts can use different wording or repeat a term a different number of times.
 - Pair each observation date with the exact revision, path and lines, or an approved local receipt alias.
 - Date new evidence when actually checked. Keep earlier observations attributable to the original version.
 
@@ -63,7 +64,7 @@ Keep unverified hypotheses out of active libraries. Do not copy personal transcr
 1. Preview one complete bilingual pair in memory with `preview`. Inspect the changes, destination and any scope warnings.
 2. Check the cited material and both translations. Approve a specific pair and destination independently of tests or cases.
 3. Repeat the same preview with `--expect` and the previous review value. A mismatch requires a fresh review.
-4. Recheck the destination, save only approved files and run `check --review --grounded`. Report incomplete writes.
+4. Recheck the destination, save only approved files and run `check --review`. Report incomplete writes.
 
 The review value detects changes to the drafts, destination or existing pair. It grants no permission and takes no lock.
 Structural validation cannot certify factual accuracy. Team sharing needs separate approval and domain review.
@@ -95,10 +96,10 @@ flowchart TD
 2. Apply `--as-of` consistently. Exclude the whole card if it has no dated sources or any later observation.
 3. Pass verified `--fact key=value` pairs for one target. Exclusions win. Require all common facts and one complete alternative.
 4. Score each bilingual pair once. Retain whole identifiers, identifier parts and adjacent Han character pairs.
-5. Prefer exact IDs. Distinct, less common terms and matches in labels carry more weight than general body matches.
+5. Prefer exact IDs, then use matches in titles, tags and applicability to help rank candidates.
 
 `brief` normally returns up to two complete candidates, including conditions and limits.
-A lone body term is insufficient for that handoff. Broader `search` can use in-memory SQLite FTS5 for English words.
+If only a project, hardware, domain or one body term matches, use `search` to inspect candidates. It can supplement English matching with in-memory SQLite FTS5 and BM25.
 Literal matching remains available without FTS5. Read the selected card with `open` before relying on a search excerpt.
 
 ### Deciding whether a card applies

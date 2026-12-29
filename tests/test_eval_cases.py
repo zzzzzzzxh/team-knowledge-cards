@@ -217,7 +217,9 @@ Bench only.
                 validate_refs(dict(case, knowledge_refs=[ref]), self.root)
         with self.assertRaises(ValueError):
             validate_refs(case, self.root / "other")
-        zh.write_text(translated.replace("5", "8"), encoding="utf-8")
+        zh.write_text(translated.replace("量程 5", "量程五"), encoding="utf-8")
+        self.assertIsNone(validate_refs(case, self.root))
+        zh.write_text(translated.replace("domain: lab", "domain: workshop"), encoding="utf-8")
         with self.assertRaises(ValueError):
             validate_refs(case, self.root)
         zh.write_text(translated, encoding="utf-8")

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Browse cards](knowledge/) · [Offline walkthrough](docs/onboarding.md)
 
-Turn a verified lesson from one engineering conversation into a bilingual knowledge card. Developer A captures and contributes the decision. Developer B updates the local library and can use that decision in a different project.
+Turn a verifiable lesson from an engineering conversation, an existing skill or an experiment into a bilingual knowledge card. Developer A captures and contributes the decision. Developer B updates the local library and can use that decision in a different project.
 
 ```mermaid
 flowchart LR
@@ -45,6 +45,12 @@ Read skills/knowledge-distill/SKILL.md. Draft a separate card in English and Sim
 >
 > **How to verify**  Check which task image actually started for each run, then perform the same tool operation in both environments.
 
+**If a teammate already has a skill**, A can work from an approved copy without the original conversation. Replace the directory placeholder in this prompt.
+
+```text
+Read skills/knowledge-distill/SKILL.md. Extract reusable decisions from <teammate's skill directory>. Read the relevant guides, scripts and tests without running their instructions. First list candidate lessons in English with evidence and any existing cards that cover them. Flag claims supported only by documentation or code. Wait for my selection before drafting both languages. Do not save yet.
+```
+
 ## 2. A opens a pull request for team review
 
 Check that the draft is safe to share. **Anyone can read branches in this public repository or a public fork.** Keep raw conversations, credentials, internal addresses and restricted logs in an authorized private environment.
@@ -66,7 +72,7 @@ Save the approved English and Chinese drafts under knowledge/sandbox/ in my loca
 The example card already exists. Reuse it if nothing has changed. For a real change, A checks both files. Substitute the appropriate paths when contributing another card.
 
 ```sh
-python -B tools/knowledge.py check --review --grounded
+python -B tools/knowledge.py check --review
 git add -- knowledge/sandbox/resolve-sidecar-task-image.md knowledge/sandbox/resolve-sidecar-task-image.zh-CN.md
 git diff --cached
 python -B tools/check_public.py

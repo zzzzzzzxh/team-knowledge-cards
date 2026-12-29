@@ -163,15 +163,16 @@ class MountedTest(unittest.TestCase):
         results = self.cli(*QUERY, "--exact", "a")["results"]
         self.assertEqual([row["id"] for row in results if row["exact"]], ["a"])
 
-    def test_broken_body_or_translation_blocks_both_actions(self):
+    def test_empty_section_isolates_pair_but_prose_differences_need_review(self):
         card = self.cards / "knowledge/workshop/zelda.zh-CN.md"
         original = card.read_text("utf-8")
-        for content in (original.replace("检查轮缘。", ""),
-                        original.replace("LILAC-731", "LILAC-732")):
-            with self.subTest(content=content):
-                card.write_text(content, encoding="utf-8")
-                self.cli(*QUERY, ok=False)
-                self.cli("--open", "zelda", ok=False)
+        card.write_text(original.replace("检查轮缘。", ""), "utf-8")
+        ids = {r["id"] for r in self.cli(*QUERY)["results"]}
+        self.assertEqual(ids, {"amber", "basil"})
+        self.cli("--open", "zelda", ok=False)
+        card.write_text(original.replace("LILAC-731", "LILAC-732"), "utf-8")
+        self.assertEqual(self.cli(*QUERY)["results"][0]["id"], "zelda")
+        self.assertIn("LILAC-732", self.cli("--open", "zelda", "--lang", "zh")[1])
 
     def test_no_match_is_distinct_from_an_invalid_request(self):
         out = self.cli("--component", "lantern", "--intent", "repaint")
@@ -211,7 +212,8 @@ class MountedTest(unittest.TestCase):
 
     def test_invalid_translation_pair_prevents_partial_output(self):
         (self.cards / "knowledge" / "workshop" / "zelda.zh-CN.md").unlink()
-        self.cli(*QUERY, ok=False)
+        self.assertEqual({r["id"] for r in self.cli(*QUERY)["results"]}, {"amber", "basil"})
+        self.assertIn("MOSS-814", self.cli("--open", "amber")[1])
         self.cli("--open", "zelda", ok=False)
 
     def test_both_variables_must_name_the_same_canonical_library(self):

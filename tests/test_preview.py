@@ -89,11 +89,11 @@ class PreviewTest(unittest.TestCase):
         self.preview(self.en, self.zh, expect=token)
         self.assertIn(b"revise", self.preview(self.en, self.zh, ok=True).stdout)
 
-    def test_renamed_duplicate_is_flagged_without_rewriting_the_original(self):
+    def test_semantic_deduplication_is_left_to_the_reviewer(self):
         self.write_original()
         rewritten = [c.replace("id: distinguish-probe-direction", "id: other") for c in (self.en, self.zh)]
         reply = self.preview(*rewritten, topic="new", ok=True)
-        self.assertIn(b"Possible duplicate: distinguish-probe-direction", reply.stdout)
+        self.assertIn(b"action=create", reply.stdout)
         self.assertNotIn(b"HTTP 200", reply.stdout)
         self.assertFalse((self.lib / "knowledge/new").exists())
 
@@ -148,13 +148,13 @@ class PreviewTest(unittest.TestCase):
             result = self.library_cli("open", "good-card", "--library", "public", "--lang", lang)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(b"BEGIN_TEAM_CARD", result.stdout)
-            self.assertIn(b"fragment-quarantine: 1", result.stderr)
+            self.assertIn(b"card-quarantine: 1", result.stderr)
             bad = self.library_cli("open", "legacy-card", "--library", "public", "--lang", lang)
             self.assertEqual(bad.returncode, 1)
             self.assertEqual(bad.stdout, b"")
         search = self.library_cli("search", "legacy-card")
         self.assertNotIn(b"legacy-card.md", search.stdout)
-        self.assertIn(b"fragment-quarantine: 1", search.stderr)
+        self.assertIn(b"card-quarantine: 1", search.stderr)
         cite = self.library_cli("cite", "legacy-card", "--library", "public", "--date", "2026-12-01",
                                 "--locator", "record:synthetic/probe.txt#L1")
         self.assertEqual((cite.returncode, cite.stdout), (1, b""))
@@ -198,7 +198,7 @@ class PreviewTest(unittest.TestCase):
         for key in ("legacy-card", "same-decision", "inbound-card", "transitive-card", "unrelated-card"):
             result = self.library_cli("open", key, "--library", "public")
             self.assertEqual(result.returncode, 0 if key == "unrelated-card" else 1)
-            self.assertIn(b"fragment-quarantine: 4", result.stderr)
+            self.assertIn(b"card-quarantine: 4", result.stderr)
             self.assertNotIn(b"legacy-card", result.stderr)
             if key != "unrelated-card":
                 self.assertEqual(result.stdout, b"")
@@ -206,25 +206,22 @@ class PreviewTest(unittest.TestCase):
                                                  "\n\n[Details](legacy-card.zh-CN.md)\n"), save=False)
         self.assertIn(b"withheld", self.preview(*linked).stderr)
 
-    def test_other_link_faults_remain_library_errors(self):
+    def test_local_link_errors_are_repairable_but_unsafe_paths_stop_lookup(self):
         self.recovery_pair("good-card")
         self.recovery_pair("target-card")
-        (self.lib / "outside.md").write_text("Synthetic", "utf8")
-        (self.lib / "outside.zh-CN.md").write_text("Synthetic", "utf8")
-        cases = (
-            ("target-card.zh-CN.md#section", "target-card.zh-CN.md#section"),
-            ("missing-card.md#section", "missing-card.zh-CN.md#section"),
-            ("../../outside.md#section", "../../outside.zh-CN.md#section"),
-        )
-        for targets in cases:
-            with self.subTest(targets=targets):
-                links = tuple(f"\n\n[Details]({target})\n" for target in targets)
-                self.recovery_pair("legacy-card", links)
-                result = self.library_cli("open", "good-card", "--library", "public")
-                self.assertEqual((result.returncode, result.stdout), (1, b""))
-                self.assertIn(b"invalid-library", result.stderr)
-                self.assertNotIn(b"fragment-quarantine", result.stderr)
-                self.assertIn(b"invalid-library", self.preview(self.en, self.zh).stderr)
+        for en, zh in (("target-card.zh-CN.md", "target-card.zh-CN.md"),
+                       ("missing-card.md", "missing-card.zh-CN.md")):
+            self.recovery_pair("legacy-card", tuple(f"\n\n[Details]({s})" for s in (en, zh)))
+            good = self.library_cli("open", "good-card", "--library", "public")
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertIn(b"card-quarantine: 1", good.stderr)
+            self.assertNotEqual(self.library_cli("check").returncode, 0)
+            self.preview(*self.recovery_pair("legacy-card", save=False), ok=True)
+        link = "\n\n[bad](../../outside.md)"
+        self.recovery_pair("legacy-card", (link, link))
+        result = self.library_cli("open", "good-card", "--library", "public")
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(b"invalid-library", self.preview(self.en, self.zh).stderr)
 
     def test_reference_definitions_require_inline_link_migration(self):
         anchor = '\n\n<a id="receiver"></a>\n'
@@ -250,11 +247,11 @@ class PreviewTest(unittest.TestCase):
                     good = self.library_cli("open", "unrelated-card", "--library", "public", "--lang", lang)
                     self.assertEqual(good.returncode, 0, good.stderr)
                     self.assertIn(b"BEGIN_TEAM_CARD", good.stdout)
-                    self.assertIn(b"fragment-quarantine: 2", good.stderr)
+                    self.assertIn(b"card-quarantine: 2", good.stderr)
                     for key in ("legacy-card", "inbound-card"):
                         bad = self.library_cli("open", key, "--library", "public", "--lang", lang)
                         self.assertEqual((bad.returncode, bad.stdout), (1, b""))
-                        self.assertIn(b"fragment-quarantine: 2", bad.stderr)
+                        self.assertIn(b"card-quarantine: 2", bad.stderr)
                 checked = self.library_cli("check", "--review")
                 self.assertEqual((checked.returncode, checked.stdout), (1, b""))
                 for name in (b"legacy-card.md", b"legacy-card.zh-CN.md"):
@@ -310,10 +307,10 @@ class PreviewTest(unittest.TestCase):
             for cutoff in ((), ("--as-of", next_day)):
                 later = self.library_cli(*args, *cutoff)
                 self.assertEqual((later.returncode, later.stdout), (1, b""))
-                self.assertIn(b"fragment-quarantine: 2", later.stderr)
+                self.assertIn(b"card-quarantine: 2", later.stderr)
         too_early = self.library_cli("open", "early-card", "--library", "public", "--as-of", "2026-11-30")
         self.assertEqual((too_early.returncode, too_early.stdout), (1, b""))
-        self.assertNotIn(b"fragment-quarantine", too_early.stderr)
+        self.assertNotIn(b"card-quarantine", too_early.stderr)
         checked = self.library_cli("check", "--review")
         self.assertEqual(checked.returncode, 1)
         self.assertIn(b"future-card.md: missing or unsupported local card fragment", checked.stderr)
@@ -419,18 +416,105 @@ class PreviewTest(unittest.TestCase):
         self.assertNotIn(b"Scope changed", self.preview(self.en, self.zh, ok=True).stdout)
         self.preview(*changed, topic="other", ok=False)
 
+    def test_history_excludes_future_cards_before_deciding_whether_any_are_usable(self):
+        folder = self.write_original()
+        (folder / "distinguish-probe-direction.md").unlink()
+        args = ("search", "probe", "--as-of", "2026-12-01")
+        before = self.library_cli(*args)
+        self.assertNotEqual(before.returncode, 0)
+        self.recovery_pair("future")
+        for path in folder.glob("future*.md"):
+            path.write_text(path.read_text("utf8").replace("2026-12-01", "2026-12-02"), "utf8")
+        after = self.library_cli(*args)
+        self.assertEqual((before.returncode, before.stderr), (after.returncode, after.stderr))
+
+    def test_code_only_steps_and_wrapped_link_labels(self):
+        steps = ("## What to do next", "## 下一步")
+        limits = ("## Limits and review", "## 边界与复核")
+        pair = [card.partition(step)[0] + step + "\n`command -v python`\n" + limit + card.partition(limit)[2]
+                for card, step, limit in zip((self.en, self.zh), steps, limits)]
+        self.preview(*pair, ok=True)
+        with_bad_link = [card + "\n[see\nmore](missing.md)" for card in pair]
+        self.assertIn(b"invalid local card link", self.preview(*with_bad_link).stderr)
+
     def test_empty_duplicate_partial_invalid_pair(self):
         for cards in [
             [],
             [self.en],
             [self.zh, self.zh],
             [self.en, self.zh, self.en],
-            [self.en, self.zh.replace("HTTP 200", "HTTP 403")],
+            [self.en, self.zh.replace("#L1`", "#L2`")],
             [self.en, self.zh.replace("## 下一步", "## What to do next")],
             [self.en, self.zh.replace("sandbox", "different")],
         ]:
             with self.subTest(length=len(cards)):
                 self.preview(*cards)
+
+    def test_translation_is_semantic_but_branch_membership_and_source_pairs_are_exact(self):
+        en = self.en.replace("**Trap**", "Note").replace("**Check**", "First")
+        zh = self.zh.replace("## 适用条件", "## 适用条件  ").replace(
+            '["sandbox", "health-check"]', '["health-check", "sandbox"]')
+        en += "\nCheck `item` twice. Read `item` within 1 s."
+        zh += "\n在 1000 ms 内检查两次 `item`。"
+        en = en.replace("hardware: []", 'variants: [["a=1","b=2"],["a=2"]]')
+        zh = zh.replace("hardware: []", 'variants: [["a=2"],["b=2","a=1"]]')
+        result = self.preview(en, zh, ok=True)
+        self.assertIn(b"Review numeric differences", result.stdout)
+        self.preview(en, zh.replace('["a=2"],["b=2","a=1"]', '["a=2","b=2"],["a=1"]'))
+        self.preview(en, zh.replace("record:synthetic", "record:other"))
+
+    def test_example_markup_is_inert_and_a_source_alone_is_not_an_observation(self):
+        example = "\n~~~markdown\n## Heading\n[x](absent.md)\n~~~\n`[x](absent.md)`"
+        self.preview(self.en + example, self.zh, ok=True)
+        source = next(line for line in self.en.splitlines() if line.startswith("**Source**"))
+        empty = (self.en.partition(source)[0] + source + "\n<!-- no observation -->\n"
+                 + "## What to do next" + self.en.partition("## What to do next")[2])
+        self.assertIn(b"observation", self.preview(empty, self.zh).stderr)
+        self.preview(*(s.replace("probe.txt", "C++-probe.txt") for s in (self.en, self.zh)), ok=True)
+
+    def test_incomplete_pair_can_be_repaired_but_concurrent_changes_invalidate_review(self):
+        folder = self.write_original()
+        path = folder / "distinguish-probe-direction.zh-CN.md"
+        path.unlink()
+        repair = self.preview(self.en, self.zh, ok=True)
+        self.assertIn(b"action=revise", repair.stdout)
+        approved = repair.stdout.split(b"review=")[1].split()[0].decode()
+        path.write_text(self.zh, "utf8")
+        self.assertIn(b"Review changed", self.preview(self.en, self.zh, expect=approved).stderr)
+        path.write_text(self.zh.replace("tags:", "invalid-field:"), "utf8")
+        self.preview(self.en, self.zh, ok=True)
+
+    def test_missing_translation_does_not_hide_unrelated_cards_or_break_historical_reads(self):
+        folder = self.write_original()
+        self.recovery_pair("unrelated")
+        (folder / "distinguish-probe-direction.md").unlink()
+        self.recovery_pair("dependent", ("\n[See](distinguish-probe-direction.md)",
+                                         "\n[详见](distinguish-probe-direction.zh-CN.md)"))
+        for cutoff in ((), ("--as-of", "2026-12-01")):
+            ok = self.library_cli("open", "unrelated", "--library", "public", *cutoff)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn(b"card-quarantine: 2", ok.stderr)
+            bad = self.library_cli("open", "dependent", "--library", "public", *cutoff)
+            self.assertEqual((bad.returncode, bad.stdout), (1, b""))
+        self.assertNotEqual(self.library_cli("check").returncode, 0)
+        self.preview(self.en, self.zh, ok=True)
+
+    def test_existing_legacy_topic_can_be_revised_in_place_only(self):
+        folder = self.write_original()
+        folder.rename(folder.with_name("Old_Topic"))
+        self.preview(self.en, self.zh, topic="Old_Topic", ok=True)
+        self.preview(self.en, self.zh, topic="other")
+        self.preview(*self.recovery_pair("extra", save=False), topic="Old_Topic")
+
+    def test_sources_may_move_but_dates_cannot_be_rebound(self):
+        cards = []
+        for draft in (self.en, self.zh):
+            first = next(line for line in draft.splitlines() if "record:synthetic" in line)
+            second = first.replace("12-01", "12-02").replace("#L1", "#L2")
+            ordered = [first, second] if not cards else [second, first]
+            cards.append(draft.replace(first, "\n".join(ordered)))
+        self.preview(*cards, ok=True)
+        self.preview(cards[0], cards[1].replace("#L2", "#L3").replace("#L1", "#L2").replace("#L3", "#L1"))
 
     def test_secret_and_parent_not_echoed(self):
         for topic in ["../hidden", "C:/other", "a/../x", "/absolute", ""]:

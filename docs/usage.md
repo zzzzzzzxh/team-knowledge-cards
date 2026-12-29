@@ -16,8 +16,10 @@ Four card IDs and `OK` confirm that the sample searches and filters worked. This
 
 ## Verify before applying
 
+Use `search` to compare candidates, then `open` a selected ID. Increase `--limit` to see more results. For a focused question, `brief` returns up to two full cards by default. If it returns nothing, try `search` to inspect weaker matches. Pass only facts you have verified.
+
 ```sh
-python -IB -X utf8 tools/knowledge.py brief "executable_paths Python" --library public --fact configuration=executable_paths
+python -IB -X utf8 tools/knowledge.py search "executable_paths Python" --library public --fact configuration=executable_paths
 python -IB -X utf8 tools/knowledge.py open avoid-overriding-task-python --library public --fact configuration=executable_paths
 ```
 
@@ -29,18 +31,19 @@ Read the full card. Compare the [link logic](https://github.com/verl-project/uni
 
 ## Capture, review and reuse
 
-1. In the resolved conversation, use the [capture prompt](../README.md). Practice with [these notes](../examples/observations.md). Keep private material in an approved library.
-2. Compare each draft with existing cards. Check the decision, date, exact source lines, exceptions and both translations. Run `preview` with both versions in the selected library. Hold drafts with missing or unverified sources. Approve the specific edits and destination before saving. Sharing needs a separate review.
-3. Check saved pairs with `python -IB -X utf8 tools/knowledge.py check --review --grounded --library public`. Substitute the intended library. Strict review requires dated source locators in both versions. A reviewer must open the cited material and verify the claims and translation.
-4. In a new project, ask the original question. Check which card was opened, what evidence was cited and which target condition was verified.
+1. Use the [conversation or existing skill prompt](../README.md), or practice with [these notes](../examples/observations.md). Keep private material in an approved library.
+2. Have the agent compare each candidate with existing decisions. Select what to keep, then review the bilingual drafts against the actual observations, dates, source lines and exceptions. Hold drafts that lack evidence.
+3. Run `preview` with both versions on standard input. Review the destination and content. After approval, repeat with `--expect REVIEW_VALUE` before saving. The [walkthrough](onboarding.md) shows the complete commands.
+4. Run `python -IB -X utf8 tools/knowledge.py check --review --library public` for the selected library. Strict review includes the dated source check. A domain reviewer verifies the claims and translations before sharing.
+5. In a new task, check which card was opened, what evidence it supplied and which condition was verified against the current target.
 
-## Repair an older card link
+## Repair a card
 
-If lookup prints `fragment-quarantine` on stderr, it withheld both translations of each pair with an invalid or mismatched inline fragment. It also withheld cards that link to those pairs and cards that share their decision keys, including indirect dependencies. Unrelated validated cards remain available. Missing files, path escapes, targets in the wrong language and other structural errors still block lookup.
+A `card-quarantine` message means lookup withheld damaged cards and affected dependencies. These can include incoming links and shared decision keys, even indirectly. Unrelated validated cards remain available. Lookup fails when the library contains only damaged entries or safe access cannot be established.
 
-Work in an authorized copy of the selected library. Run `python -IB -X utf8 tools/knowledge.py check --library public` to list each failing path. Use the actual registered library name in place of `public`. For each pair, keep both IDs and dates, and replace both links with either a necessary whole-card link or matching explicit anchors. For a section link, declare the same unique `<a id="stable-point"></a>` in each target translation on a standalone line with blank lines around it, then link to `#stable-point`. Verify the destination sections and source lines manually.
-
-Use `preview --library public --topic TOPIC` with both complete draft files. Review the bilingual diff, then repeat with `--expect REVIEW_VALUE` immediately before saving approved edits. When a change spans several pairs, prepare and review their combined diff in the copy, run the full check there and apply the approved files together. Run `check --review --id CARD_ID --library public` for each changed pair and `check --library public` for the full library, then `open CARD_ID --library public` in both languages. Keep the diff and check output with the review. The check verifies the repository link syntax. Confirm rendering separately in the intended client.
+1. Run `python -IB -X utf8 tools/knowledge.py check --library public` in the authorized library, replacing `public` as needed. Inspect the affected files.
+2. For a missing translation or broken link, preview a complete corrected pair under the same ID and topic. Keep observation dates tied to their original evidence. Prefer links to whole cards. For existing section links, check the same explicit anchor in both translations against the [template](../skills/knowledge-distill/templates/CARD.md).
+3. Review, recheck and save as above. When several pairs must change together, review their combined diff in a copy, run the full check there and apply only the approved changes. Run `check --review` on the entire library and use `open` to read the repaired card in both languages.
 
 ## Update or roll back
 

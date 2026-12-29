@@ -25,12 +25,38 @@ class Brief(unittest.TestCase):
             text = (TEMPLATES / ("CARD" + lang)).read_text("utf8").split("```markdown\n")[1].split("```")[0]
             (self.topic / ("distinguish-probe-direction" + lang)).write_text(text, encoding="utf8")
 
-    def invoke(self, *args, ok=True):
+    def run_cli(self, action, *args, ok=True):
         p = subprocess.run([sys.executable, "-B", str(ROOT / "tools/knowledge.py"), "--config",
-                            str(self.config), "brief", "--library", "trial", *args],
+                            str(self.config), action, "--library", "trial", *args],
                            capture_output=True, encoding="utf8")
         self.assertEqual(p.returncode == 0, ok, p.stderr)
-        return p.stdout
+        return p
+
+    def invoke(self, *args, ok=True):
+        return self.run_cli("brief", *args, ok=ok).stdout
+
+    def test_metadata_only_and_single_body_hits_stay_discoverable(self):
+        for f in self.topic.glob("*.md"):
+            doc = f.read_text("utf8").replace('projects: ["demo"]', 'projects: ["uni-agent"]')
+            doc = doc.replace("hardware: []", 'hardware: ["ascend-910"]') + "\nNode\n"
+            f.write_text(doc, "utf8")
+        for query, field in (("uni-agent 网关超时", "context"), ("ascend-910", "context"), ("Node", "body")):
+            with self.subTest(query=query):
+                self.assertEqual(self.invoke(query), "")
+                out = self.run_cli("search", query).stdout
+                self.assertIn("id=distinguish-probe-direction\nlibrary=trial\n", out)
+                self.assertIn(field, json.loads(out.strip().splitlines()[-1])["matched_on"])
+        self.assertIn("HTTP 200", self.invoke("uni-agent health"))
+
+    def test_search_discloses_truncation_and_prefers_a_specific_hit(self):
+        for f in list(self.topic.glob("*.md")):
+            text = f.read_text("utf8").replace("distinguish-probe-direction", "probe-other")
+            f.with_name("probe-other" + "".join(f.suffixes)).write_text(text, "utf8")
+        result = self.run_cli("search", "probe-other", "--limit", "1")
+        self.assertIn("id=probe-other\n", result.stdout)
+        self.assertNotIn("id=distinguish-probe-direction", result.stdout)
+        self.assertIn("1 of 2", result.stderr)
+        self.assertIn("--limit", result.stderr)
 
     def test_unsegmented_query(self):
         out = self.invoke("能不能确认沙箱访问模型的路径已经通了", "--lang", "zh-CN")
